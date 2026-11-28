@@ -5,6 +5,8 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 ![ci_badge](https://github.com/bgreni/EmberJson/actions/workflows/CI.yml/badge.svg)
+[![Used by](https://mojourney.dev/badge/bgreni/EmberJson/used-by.svg)](https://mojourney.dev/repos/bgreni/EmberJson#used-by)
+[![Mojo version](https://mojourney.dev/badge/bgreni/EmberJson/mojo.svg)](https://mojourney.dev/repos/bgreni/EmberJson)
 
 
 A lightweight JSON parsing library for Mojo.
