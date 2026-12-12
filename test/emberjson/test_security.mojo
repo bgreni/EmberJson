@@ -221,7 +221,7 @@ def test_truncation_at_chunk_boundaries() raises:
 # same bytes — a parser differential that silently changed the value.
 # ===========================================================================
 def test_embedded_nul_after_scalar_is_rejected() raises:
-    def with_nul(prefix: StringSlice, suffix: StringSlice) -> List[Byte]:
+    def with_nul(prefix: StringSpan, suffix: StringSpan) -> List[Byte]:
         var out = List[Byte]()
         for b in prefix.as_bytes():
             out.append(b)
@@ -230,8 +230,10 @@ def test_embedded_nul_after_scalar_is_rejected() raises:
             out.append(b)
         return out^
 
-    def as_slice(ref bytes: List[Byte]) -> StringSlice[origin_of(bytes)]:
-        return StringSlice(unsafe_from_utf8=Span(bytes))
+    def as_slice(ref bytes: List[Byte]) -> StringSpan[origin_of(bytes)]:
+        return StringSpan(
+            unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
+        )
 
     # Short inputs (byte-walk engine) and padded inputs (index engine) must
     # agree, so pad past PAD_INPUT_THRESHOLD as well as staying under it.
@@ -272,7 +274,7 @@ def test_embedded_nul_after_scalar_is_rejected() raises:
 
 def test_raw_control_byte_in_string_is_rejected() raises:
     def with_byte(
-        prefix: StringSlice, byte: Byte, suffix: StringSlice
+        prefix: StringSpan, byte: Byte, suffix: StringSpan
     ) -> List[Byte]:
         var out = List[Byte]()
         for b in prefix.as_bytes():
@@ -282,8 +284,10 @@ def test_raw_control_byte_in_string_is_rejected() raises:
             out.append(b)
         return out^
 
-    def as_slice(ref bytes: List[Byte]) -> StringSlice[origin_of(bytes)]:
-        return StringSlice(unsafe_from_utf8=Span(bytes))
+    def as_slice(ref bytes: List[Byte]) -> StringSpan[origin_of(bytes)]:
+        return StringSpan(
+            unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
+        )
 
     for byte in [Byte(0x00), Byte(0x01), Byte(0x1F)]:
         var data = with_byte('["a', byte, 'a"]')
@@ -295,7 +299,7 @@ def test_raw_control_byte_in_string_is_rejected() raises:
 
 def test_raw_control_byte_in_string_rejected_via_reflection() raises:
     def with_byte(
-        prefix: StringSlice, byte: Byte, suffix: StringSlice
+        prefix: StringSpan, byte: Byte, suffix: StringSpan
     ) -> List[Byte]:
         var out = List[Byte]()
         for b in prefix.as_bytes():
@@ -305,8 +309,10 @@ def test_raw_control_byte_in_string_rejected_via_reflection() raises:
             out.append(b)
         return out^
 
-    def as_slice(ref bytes: List[Byte]) -> StringSlice[origin_of(bytes)]:
-        return StringSlice(unsafe_from_utf8=Span(bytes))
+    def as_slice(ref bytes: List[Byte]) -> StringSpan[origin_of(bytes)]:
+        return StringSpan(
+            unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
+        )
 
     var data = with_byte('["a', 0, 'a"]')
     with assert_raises():
@@ -315,7 +321,7 @@ def test_raw_control_byte_in_string_rejected_via_reflection() raises:
 
 def test_raw_nul_in_object_key_is_rejected() raises:
     def with_byte(
-        prefix: StringSlice, byte: Byte, suffix: StringSlice
+        prefix: StringSpan, byte: Byte, suffix: StringSpan
     ) -> List[Byte]:
         var out = List[Byte]()
         for b in prefix.as_bytes():
@@ -325,8 +331,10 @@ def test_raw_nul_in_object_key_is_rejected() raises:
             out.append(b)
         return out^
 
-    def as_slice(ref bytes: List[Byte]) -> StringSlice[origin_of(bytes)]:
-        return StringSlice(unsafe_from_utf8=Span(bytes))
+    def as_slice(ref bytes: List[Byte]) -> StringSpan[origin_of(bytes)]:
+        return StringSpan(
+            unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
+        )
 
     var data = with_byte('{"a', 0, 'b":1}')
     with assert_raises():
@@ -337,7 +345,7 @@ def test_raw_nul_in_object_key_is_rejected() raises:
 
 def test_raw_nul_in_top_level_string_is_rejected() raises:
     def with_byte(
-        prefix: StringSlice, byte: Byte, suffix: StringSlice
+        prefix: StringSpan, byte: Byte, suffix: StringSpan
     ) -> List[Byte]:
         var out = List[Byte]()
         for b in prefix.as_bytes():
@@ -347,8 +355,10 @@ def test_raw_nul_in_top_level_string_is_rejected() raises:
             out.append(b)
         return out^
 
-    def as_slice(ref bytes: List[Byte]) -> StringSlice[origin_of(bytes)]:
-        return StringSlice(unsafe_from_utf8=Span(bytes))
+    def as_slice(ref bytes: List[Byte]) -> StringSpan[origin_of(bytes)]:
+        return StringSpan(
+            unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
+        )
 
     var data = with_byte('"a', 0, 'a"')
     with assert_raises():
@@ -359,7 +369,7 @@ def test_raw_nul_in_top_level_string_is_rejected() raises:
 
 def test_raw_control_byte_rejected_at_every_scanner_boundary() raises:
     def with_byte(
-        prefix: StringSlice, byte: Byte, suffix: StringSlice
+        prefix: StringSpan, byte: Byte, suffix: StringSpan
     ) -> List[Byte]:
         var out = List[Byte]()
         for b in prefix.as_bytes():
@@ -369,8 +379,10 @@ def test_raw_control_byte_rejected_at_every_scanner_boundary() raises:
             out.append(b)
         return out^
 
-    def as_slice(ref bytes: List[Byte]) -> StringSlice[origin_of(bytes)]:
-        return StringSlice(unsafe_from_utf8=Span(bytes))
+    def as_slice(ref bytes: List[Byte]) -> StringSpan[origin_of(bytes)]:
+        return StringSpan(
+            unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
+        )
 
     # Filler string elements used only to push the "a<NUL>a" string's
     # opening quote to a chosen offset in the overall buffer.
@@ -409,7 +421,7 @@ def test_raw_control_byte_rejected_at_every_scanner_boundary() raises:
 
 def test_escaped_and_printable_bytes_still_accepted() raises:
     def with_byte(
-        prefix: StringSlice, byte: Byte, suffix: StringSlice
+        prefix: StringSpan, byte: Byte, suffix: StringSpan
     ) -> List[Byte]:
         var out = List[Byte]()
         for b in prefix.as_bytes():
@@ -419,8 +431,10 @@ def test_escaped_and_printable_bytes_still_accepted() raises:
             out.append(b)
         return out^
 
-    def as_slice(ref bytes: List[Byte]) -> StringSlice[origin_of(bytes)]:
-        return StringSlice(unsafe_from_utf8=Span(bytes))
+    def as_slice(ref bytes: List[Byte]) -> StringSpan[origin_of(bytes)]:
+        return StringSpan(
+            unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
+        )
 
     # A properly-escaped NUL (a six-character escape sequence, no raw
     # byte) decodes to a single NUL byte, giving a 3-byte string element.

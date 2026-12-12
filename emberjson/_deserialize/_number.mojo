@@ -398,7 +398,7 @@ def try_parse_raw_number[
         return True
     comptime MIN_ABS = UInt64(1) << 63
     if n.neg:
-        # Past Int64.MIN it is a Float64, which the general scan builds.
+        # Past Int64.min it is a Float64, which the general scan builds.
         if unlikely(n.i > MIN_ABS):
             return False
         r = RawNumber(RawNumber.INT64, ~n.i + 1)
@@ -424,10 +424,10 @@ def _parse_raw_number_general[
 
     # `n.i` is exact up to 19 digits. At 20, a positive number starting
     # with `1` lies in [10^19, 2*10^19): below 2^64 it is exactly `i`,
-    # which then exceeds Int64.MAX; at or above 2^64 it wrapped to below
+    # which then exceeds Int64.max; at or above 2^64 it wrapped to below
     # 2*10^19 - 2^64 < 2^63.
     var longest_digit_count = select(n.neg, 19, 20)
-    comptime SIGNED_OVERFLOW = UInt64(Int64.MAX)
+    comptime SIGNED_OVERFLOW = UInt64(Int64.max)
     var overflow = n.digit_count > longest_digit_count
     if not overflow and n.digit_count == longest_digit_count:
         if n.neg:
@@ -533,11 +533,11 @@ def number_to_int[
 
     comptime if DT.is_signed():
         # A negative value may reach one past `MAX`: `MIN`'s magnitude.
-        if unlikely(mag > Scalar[DT].MAX.cast[acc]() + Scalar[acc](Int(n.neg))):
+        if unlikely(mag > Scalar[DT].max.cast[acc]() + Scalar[acc](Int(n.neg))):
             raise int_overflow()
         return select(n.neg, ~mag + 1, mag).cast[DT]()
     else:
-        if unlikely(mag > Scalar[DT].MAX.cast[acc]()):
+        if unlikely(mag > Scalar[DT].max.cast[acc]()):
             raise int_overflow()
         if unlikely(n.neg):
             raise found_negative()
@@ -550,8 +550,8 @@ def _long_magnitude[
 ](digits: BytePtr, count: Int) raises DeserializationError -> Scalar[acc]:
     """The value of the `count` (already scanned) digits at `digits`,
     which do not fit `NumberParts.i`'s 19."""
-    comptime MAX_VAL = Scalar[acc].MAX // 10
-    comptime MAX_REM = Scalar[acc].MAX % 10
+    comptime MAX_VAL = Scalar[acc].max // 10
+    comptime MAX_REM = Scalar[acc].max % 10
     var v = Scalar[acc](0)
     for k in range(count):
         var d = (digits[unsafe_offset=k] - `0`).cast[acc]()

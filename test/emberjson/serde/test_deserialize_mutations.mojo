@@ -159,7 +159,7 @@ def _mutations(s: String) -> List[String]:
     var n = len(b)
     var extra = _INTERESTING.as_bytes()
     for i in range(n + 1):
-        out.append(String(StringSlice(unsafe_from_utf8=b[:i])))
+        out.append(String(StringSpan(unsafe_from_utf8=b[:i])))
     for i in range(n):
         var d = List[Byte](b[:i])
         d.extend(b[i + 1 :])
@@ -462,16 +462,16 @@ def test_long_uints_and_escaped_keys() raises:
     invalid neighbours: a 20-digit overflow, a duplicate spelled with an
     escape."""
     var u = from_json[List[UInt64]]("[18446744073709551615, 1, 2, 3]" + _PAD)
-    assert_equal(u[0], UInt64.MAX)
+    assert_equal(u[0], UInt64.max)
     u = from_json[List[UInt64]]("[10000000000000000000, 18446744073709551615]")
     assert_equal(u[0], 10000000000000000000)
-    assert_equal(u[1], UInt64.MAX)
+    assert_equal(u[1], UInt64.max)
     u = from_json[List[UInt64]]("[1, 12345678901234567890, 3]" + _PAD)
     assert_equal(u[1], 12345678901234567890)
     var ints = from_json[Ints](
         '{"a":1,"b":2,"c":3,"d":18446744073709551615,"e":5}' + _PAD
     )
-    assert_equal(ints.d, UInt64.MAX)
+    assert_equal(ints.d, UInt64.max)
     var keyed = from_json[Dict[String, Int]](
         '{"caf\\u00e9":1,"a\\/b":2,"q\\"x":3,"\\ud83d\\ude00":4,"tab\\t":5}'
         + _PAD

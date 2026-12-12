@@ -102,7 +102,7 @@ def prefix_xor(bitmask: UInt64) -> UInt64:
     comptime if _PMULL:
         if not __is_run_in_comptime_interpreter:
             var prod = llvm_intrinsic["llvm.aarch64.neon.pmull64", _Chunk16](
-                bitmask, UInt64.MAX
+                bitmask, UInt64.max
             )
             return bitcast[DType.uint64, 2](prod)[0]
     comptime if _PCLMUL:
@@ -113,7 +113,7 @@ def prefix_xor(bitmask: UInt64) -> UInt64:
                 "llvm.x86.pclmulqdq", SIMD[DType.uint64, 2]
             ](
                 SIMD[DType.uint64, 2](bitmask, 0),
-                SIMD[DType.uint64, 2](UInt64.MAX, 0),
+                SIMD[DType.uint64, 2](UInt64.max, 0),
                 Int8(0),
             )
             return prod[0]

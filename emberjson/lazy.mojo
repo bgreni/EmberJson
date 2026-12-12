@@ -1,6 +1,6 @@
 from ._serde.deserializer import from_json_bytes
 from .value import Value
-from std.hashlib import Hasher
+from std.hash import Hasher
 
 # The free function `serialize` is aliased below because `Lazy` declares a
 # method of the same name.
@@ -73,13 +73,13 @@ struct Lazy[
       Nothing verifies this: the span reaches `deserialize` through
       emberserde's generic `raw_bytes` as `ImmUntrackedOrigin` (Mojo 1.1.0
       cannot carry the input's origin through a trait) and is re-labelled
-      with whatever `origin` names. `from_json[LazyValue[ImmutAnyOrigin]]`,
+      with whatever `origin` names. `from_json[LazyValue[ImmAnyOrigin]]`,
       or an origin of some other variable, compiles and leaves a dangling
       span once the input dies; `get()` then re-parses freed memory, which
       usually yields plausible but wrong data rather than a crash.
     - Reassigning or appending to the source while the `Lazy` is alive is
       NOT caught when the origin is the whole variable's (`origin_of(s)`);
-      that is a language property shared by every view, `StringSlice(s)`
+      that is a language property shared by every view, `StringSpan(s)`
       included. Borrow from the string's interior instead, which the
       compiler does track:
 
@@ -130,10 +130,10 @@ struct Lazy[
 
     def unsafe_as_string_slice(
         self,
-    ) -> StringSlice[Self.origin]:
+    ) -> StringSpan[Self.origin]:
         # TODO: Use where clause when that actually works
         comptime assert Self.T == String
-        return StringSlice(unsafe_from_utf8=self._data[1 : len(self._data) - 1])
+        return StringSpan(unsafe_from_utf8=self._data[1 : len(self._data) - 1])
 
 
 comptime LazyString[origin: ImmOrigin] = Lazy[String, origin, RawKind.Str]

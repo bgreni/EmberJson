@@ -61,6 +61,8 @@ struct Null(JsonValue, TrivialRegisterPassable):
     def write_repr_to(self, mut writer: Some[Writer]):
         writer.write("Null()")
 
+    comptime ConversionToPythonErrorType = Error
+
     def to_python_object(self) raises -> PythonObject:
         return {}
 
@@ -130,7 +132,7 @@ struct Value(JsonValue, Sized):
     def __init__(out self, v: IntLiteral):
         if v < 0:
             self._data = Int64(v)
-        elif UInt64(v) > Int64.MAX.cast[DType.uint64]():
+        elif UInt64(v) > Int64.max.cast[DType.uint64]():
             self._data = UInt64(v)
         else:
             self._data = Int64(v)
@@ -181,7 +183,7 @@ struct Value(JsonValue, Sized):
         Raises:
             If the string represents an invalid JSON document.
         """
-        self = Self(parse_bytes=StringSlice(parse_string).as_bytes())
+        self = Self(parse_bytes=StringSpan(parse_string).as_bytes())
 
     @always_inline
     def __init__(out self, *, parse_bytes: ByteView[mut=False, ...]) raises:
@@ -358,7 +360,11 @@ struct Value(JsonValue, Sized):
     @always_inline
     def get[T: Copyable](ref self) -> ref[self._data] T:
         constrain_json_type[T]()
-        return self._data.unsafe_get[T]()
+        # `unsafe_get` borrows from the variant's internal storage field;
+        # widen it back to the whole `_data` for callers.
+        return Pointer(to=self._data.unsafe_get[T]()).unsafe_origin_cast[
+            origin_of(self._data)
+        ]()[]
 
     @always_inline
     def int(self) -> Int64:
@@ -476,6 +482,8 @@ struct Value(JsonValue, Sized):
         # Sound because the only self-describing format in scope
         # (`EmberJsonDeserializer`) declares `comptime Value = Value`.
         return rebind_var[Self](d.deserialize_any())
+
+    comptime ConversionToPythonErrorType = Error
 
     def to_python_object(self) raises -> PythonObject:
         if self.is_int():

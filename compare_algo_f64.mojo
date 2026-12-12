@@ -16,7 +16,6 @@ comptime BenchResults = Dict[String, Float64]
 comptime iters = 1_000_000
 
 
-@__parameter
 def bench_teju[dtype: DType](mut b: Bencher, val: Scalar[dtype]):
     @always_inline
     def do() {imm val}:
@@ -28,7 +27,6 @@ def bench_teju[dtype: DType](mut b: Bencher, val: Scalar[dtype]):
     b.iter(do)
 
 
-@__parameter
 def bench_stdlib[dtype: DType](mut b: Bencher, val: Scalar[dtype]):
     var casted = val.cast[
         DType.float64 if dtype == DType.float64 else DType.float32

@@ -93,7 +93,7 @@ def test_integer() raises:
     assert_equal(Value(UInt64(123)), Value(Int64(123)))
     assert_not_equal(Value(Int64(125)), Value(UInt64(123)))
     assert_not_equal(Value(UInt64(125)), Value(Int64(123)))
-    assert_not_equal(Value(UInt64(Int64.MAX) + 10), Int64.MAX)
+    assert_not_equal(Value(UInt64(Int64.max) + 10), Int64.max)
     assert_not_equal(Value(-123), Value(UInt64(123)))
 
 
@@ -110,7 +110,7 @@ def test_integer_negative() raises:
 
 
 def test_signed_overflow_to_unsigned() raises:
-    var n = UInt64(Int64.MAX) + 100
+    var n = UInt64(Int64.max) + 100
     var v = Value(parse_string=String(n))
     assert_true(v.is_uint())
     assert_equal(v.uint(), n)

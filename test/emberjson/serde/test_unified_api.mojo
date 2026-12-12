@@ -40,7 +40,7 @@ def _invalid_utf8_wire(out s: String):
     b.append(0xFF)
     for c in '"}'.as_bytes():
         b.append(c)
-    s = String(StringSlice(unsafe_from_utf8=Span[Byte, origin_of(b)](b)))
+    s = String(StringSpan(unsafe_from_utf8=Span(b)))
 
 
 def test_value_round_trips() raises:
@@ -142,7 +142,7 @@ def test_lazy_borrowing_survives_the_unified_path() raises:
     var payload = String("BORROWED_") * 40
     var wire = '"' + payload + '"'
     assert_true(wire.byte_length() > PAD_INPUT_THRESHOLD)
-    var lz = from_json[LazyString[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyString[ImmAnyOrigin]](wire)
     assert_equal(lz.get(), payload)
 
 
@@ -155,7 +155,7 @@ def test_lazy_span_aliases_the_callers_buffer() raises:
     var wire = '"' + payload + '"'
     var base = Int(wire.unsafe_ptr())
     var limit = base + wire.byte_length()
-    var lz = from_json[LazyString[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyString[ImmAnyOrigin]](wire)
     var addr = Int(lz.unsafe_as_string_slice().unsafe_ptr())
     assert_true(addr >= base)
     assert_true(addr < limit)
@@ -164,10 +164,10 @@ def test_lazy_span_aliases_the_callers_buffer() raises:
 def test_from_json_does_not_relocate_a_literal_backed_string() raises:
     # `String("BORROWED_") * 40` in the two tests above is already a
     # UNIQUELY heap-owned buffer by the time `from_json` sees it, so
-    # `unsafe_ptr_mut()` -- what a bare, mutable-resolving `StringSlice`
+    # `unsafe_ptr_mut()` -- what a bare, mutable-resolving `StringSpan`
     # parameter forces a `String` through -- returns that SAME pointer.
     # Those two tests cannot tell the `ImmOrigin` signature apart from a
-    # bare `StringSlice` one. A `String` built directly from a literal is
+    # bare `StringSpan` one. A `String` built directly from a literal is
     # different: it holds a pointer into static literal data with no
     # unique heap ownership behind it, so `unsafe_ptr_mut()` must
     # reallocate onto the heap to hand back a mutable view -- silently
@@ -176,7 +176,7 @@ def test_from_json_does_not_relocate_a_literal_backed_string() raises:
     # `from_json`/`try_from_json` exists to prevent.
     var wire = String('"SENTINEL_LITERAL_BACKED_STRING_VALUE"')
     var before = Int(wire.unsafe_ptr())
-    var lz = from_json[LazyString[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyString[ImmAnyOrigin]](wire)
     assert_equal(Int(wire.unsafe_ptr()), before)
     var addr = Int(lz.unsafe_as_string_slice().unsafe_ptr())
     assert_true(addr >= before)

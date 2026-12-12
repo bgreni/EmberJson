@@ -284,15 +284,15 @@ def test_integer_targets_still_reject_overflow() raises:
 
 
 def test_int64_min_stays_signed_on_every_path() raises:
-    # Magnitude exceeds Int64.MAX by one; must not be misread as UInt64.
+    # Magnitude exceeds Int64.max by one; must not be misread as UInt64.
     var s = String("-9223372036854775808")
     var v = from_json[Value](s)
     assert_true(v.is_int())
-    assert_equal(v.int(), Int64.MIN)
+    assert_equal(v.int(), Int64.min)
     var d = from_json[Document](s)
     assert_true(d.root().is_int())
-    assert_equal(d.root().int(), Int64.MIN)
-    assert_equal(from_json[List[Int64]]("[" + s + "]")[0], Int64.MIN)
+    assert_equal(d.root().int(), Int64.min)
+    assert_equal(from_json[List[Int64]]("[" + s + "]")[0], Int64.min)
     # One past the boundary falls back to Float64 on the DOM paths
     assert_true(from_json[Value]("-9223372036854775809").is_float())
 

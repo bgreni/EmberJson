@@ -20,7 +20,7 @@ def coerce_int(v: Value) raises -> Int64:
     if v.is_int():
         return v.int()
     elif v.is_uint():
-        if v.uint() <= UInt64(Int64.MAX):
+        if v.uint() <= UInt64(Int64.max):
             return v.int()
     elif v.is_float():
         # 2^63 is exact in `Float64`; NaN fails both comparisons.

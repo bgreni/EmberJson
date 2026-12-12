@@ -63,13 +63,13 @@ def is_small_integer(m: UInt64, e: Int32, mantissa_size: Int32) -> Bool:
 
 @always_inline
 def div10(n: UInt64) -> UInt64:
-    comptime a = UInt128(UInt64.MAX // 10 + 1)
+    comptime a = UInt128(UInt64.max // 10 + 1)
     return UInt64((a * UInt128(n)) >> 64)
 
 
 @always_inline
 def is_multiple_of_pow2(m: UInt64, e: Int32) -> Bool:
-    return (m & ~(UInt64.MAX << UInt64(e))) == 0
+    return (m & ~(UInt64.max << UInt64(e))) == 0
 
 
 comptime LOG10_POW2_MAGIC_NUM = 1292913987

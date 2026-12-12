@@ -115,14 +115,14 @@ def _invalid_utf8_string() -> String:
     # `{"a": <overlong-encoded NUL>` -- same technique as
     # `test/emberjson/parsing/test_utf8.mojo`'s
     # `test_utf8_validation_default_on`: raw bytes viewed through
-    # `StringSlice(unsafe_from_utf8=...)`, then materialized into an owned
+    # `StringSpan(unsafe_from_utf8=...)`, then materialized into an owned
     # `String` (no validity assert fires on the copy itself, only on
     # would-be codepoint-aware operations).
     var bytes = List[Byte]()
     bytes.append(0x7B)  # `{`
     bytes.append(0xC0)
     bytes.append(0x80)
-    return String(StringSlice(unsafe_from_utf8=Span(bytes)))
+    return String(StringSpan(unsafe_from_utf8=Span(bytes)))
 
 
 # ===============================================
@@ -324,7 +324,7 @@ def _invalid_utf8_doc() -> String:
     """`{"x":1,"y":2,"z":"<C0 80>"}` -- a structurally valid document whose
     only ill-formed bytes (an overlong NUL) sit inside a value the parser
     never materializes, so the *only* thing that can reject it is the
-    UTF-8 gate. Raw bytes viewed through `StringSlice(unsafe_from_utf8=)`
+    UTF-8 gate. Raw bytes viewed through `StringSpan(unsafe_from_utf8=)`
     then copied: the copy itself runs no validity assert, unlike
     `String(unsafe_from_utf8=)`.
     """
@@ -335,7 +335,7 @@ def _invalid_utf8_doc() -> String:
     bytes.append(0x80)
     for b in String('"}').as_bytes():
         bytes.append(b)
-    return String(StringSlice(unsafe_from_utf8=Span(bytes)))
+    return String(StringSpan(unsafe_from_utf8=Span(bytes)))
 
 
 # ===============================================

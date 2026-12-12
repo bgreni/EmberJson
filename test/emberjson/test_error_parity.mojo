@@ -60,7 +60,7 @@ def _outcome[
     """How `from_json[T]` ends on `json`: "<kind>: <message>" or
     "accepted"."""
     try:
-        _ = from_json[T, options](StringSlice(json))
+        _ = from_json[T, options](StringSpan(json))
     except e:
         return String(e.kind, ": ", e.message)
     return "accepted"
@@ -80,13 +80,9 @@ def _lazy_read[options: ParseOptions](json: String, field: Bool) raises:
     """Captures `json` in a `Lazy` (the root, or `WrapLazy`'s field) and
     reads it with `get()`."""
     if field:
-        _ = from_json[WrapLazy[ImmutAnyOrigin], options](
-            StringSlice(json)
-        ).v.get()
+        _ = from_json[WrapLazy[ImmAnyOrigin], options](StringSpan(json)).v.get()
     else:
-        _ = from_json[LazyValue[ImmutAnyOrigin], options](
-            StringSlice(json)
-        ).get()
+        _ = from_json[LazyValue[ImmAnyOrigin], options](StringSpan(json)).get()
 
 
 def _lazy_accepts[options: ParseOptions](json: String, field: Bool) -> Bool:
@@ -354,7 +350,7 @@ def _mutations(s: String) -> List[String]:
     var b = s.as_bytes()
     var extra = _INTERESTING.as_bytes()
     for i in range(len(b) + 1):
-        out.append(String(StringSlice(unsafe_from_utf8=b[:i])))
+        out.append(String(StringSpan(unsafe_from_utf8=b[:i])))
     for i in range(len(b)):
         var d = List[Byte](b[:i])
         d.extend(b[i + 1 :])
@@ -437,7 +433,7 @@ def test_mutations_through_skipped_field() raises:
 
 def _kind[T: Movable & Deinitable](json: String) -> String:
     try:
-        _ = from_json[T](StringSlice(json))
+        _ = from_json[T](StringSpan(json))
     except e:
         return String(e.kind)
     return "accepted"

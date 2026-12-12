@@ -105,7 +105,7 @@ def structurals_from_masks(
     real_quotes: UInt64,
     in_string: UInt64,
     prev_scalar_carry: UInt64,
-    valid_mask: UInt64 = UInt64.MAX,
+    valid_mask: UInt64 = UInt64.max,
 ) -> Tuple[UInt64, UInt64]:
     """Per-chunk structural combine -> (structurals, scalar carry-out).
 

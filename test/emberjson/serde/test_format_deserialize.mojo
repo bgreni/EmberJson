@@ -100,7 +100,7 @@ def test_value_deserialize_scalar_int() raises:
 def test_value_deserialize_scalar_uint() raises:
     var v = from_json[Value]("18446744073709551615")
     assert_true(v.is_uint())
-    assert_equal(v.uint(), UInt64.MAX)
+    assert_equal(v.uint(), UInt64.max)
 
 
 def test_value_deserialize_scalar_float() raises:
@@ -274,7 +274,7 @@ def test_trailing_whitespace_after_root_accepted() raises:
 
 def test_from_json_accepts_a_string_slice() raises:
     var owned = String('{"x":7,"y":9}')
-    var slice = StringSlice(owned)
+    var slice = StringSpan(owned)
     var p = from_json[Point](slice)
     assert_equal(p.x, 7)
     assert_equal(p.y, 9)

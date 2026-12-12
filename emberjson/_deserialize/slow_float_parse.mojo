@@ -34,7 +34,7 @@ struct Decimal(Copyable, Movable):
         if self.num_digits == 0 or self.decimal_point < 0:
             return 0
         elif self.decimal_point > 18:
-            return UInt64.MAX
+            return UInt64.max
 
         var dp = UInt32(self.decimal_point)
         var n: UInt64 = 0
@@ -297,9 +297,8 @@ def parse_decimal(
         0, 0, False, p[] == `-`, StackArray[Byte, MAX_DIGITS](fill=0)
     )
 
-    @__parameter
     @always_inline
-    def consume_digits() raises DeserializationError:
+    def consume_digits() raises DeserializationError {mut p, mut answer}:
         while p.dist() > 0 and isdigit(p[]):
             if answer.num_digits < MAX_DIGITS:
                 answer.digits[answer.num_digits] = p[] - `0`

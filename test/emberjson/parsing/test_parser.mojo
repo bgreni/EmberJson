@@ -222,37 +222,37 @@ def test_integer_edge_cases() raises:
     # Int128 Max
     var s_128_max = "170141183460469231731687303715884105727"
     var p_128_max = Parser(s_128_max)
-    assert_equal(p_128_max.expect_int[DType.int128](), Scalar[DType.int128].MAX)
+    assert_equal(p_128_max.expect_int[DType.int128](), Scalar[DType.int128].max)
 
     # Int128 Min
     var s_128_min = "-170141183460469231731687303715884105728"
     var p_128_min = Parser(s_128_min)
-    assert_equal(p_128_min.expect_int[DType.int128](), Scalar[DType.int128].MIN)
+    assert_equal(p_128_min.expect_int[DType.int128](), Scalar[DType.int128].min)
 
     # UInt128 Max
     var s_u128_max = "340282366920938463463374607431768211455"
     var p_u128_max = Parser(s_u128_max)
     assert_equal(
-        p_u128_max.expect_int[DType.uint128](), Scalar[DType.uint128].MAX
+        p_u128_max.expect_int[DType.uint128](), Scalar[DType.uint128].max
     )
 
     # 256-bit boundaries
     # Int256 Max
     var s_256_max = "57896044618658097711785492504343953926634992332820282019728792003956564819967"
     var p_256_max = Parser(s_256_max)
-    assert_equal(p_256_max.expect_int[DType.int256](), Scalar[DType.int256].MAX)
+    assert_equal(p_256_max.expect_int[DType.int256](), Scalar[DType.int256].max)
 
     # Int256 Min
     var s_256_min = "-57896044618658097711785492504343953926634992332820282019728792003956564819968"
     var p_256_min = Parser(s_256_min)
-    assert_equal(p_256_min.expect_int[DType.int256](), Scalar[DType.int256].MIN)
+    assert_equal(p_256_min.expect_int[DType.int256](), Scalar[DType.int256].min)
 
     # UInt256 Max
     var s_u256_max = "115792089237316195423570985008687907853269984665640564039457584007913129639935"
     var p_u256_max = Parser(s_u256_max)
     assert_equal(
         p_u256_max.expect_int[DType.uint256](),
-        Scalar[DType.uint256].MAX,
+        Scalar[DType.uint256].max,
     )
 
     # Test exact overflow checking correctness (just above Max for uint128)
@@ -441,56 +441,56 @@ def test_expect_value_bytes() raises:
     # Object
     var span1 = p.expect_value_bytes()
     assert_equal(len(span1), 8)
-    assert_equal(StringSlice(unsafe_from_utf8=span1), '{"a": 1}')
+    assert_equal(StringSpan(unsafe_from_utf8=span1), '{"a": 1}')
 
     p.expect(44)  # ,
 
     # Array
     var span2 = p.expect_value_bytes()
     assert_equal(len(span2), 6)
-    assert_equal(StringSlice(unsafe_from_utf8=span2), "[1, 2]")
+    assert_equal(StringSpan(unsafe_from_utf8=span2), "[1, 2]")
 
     p.expect(44)  # ,
 
     # String
     var span3 = p.expect_value_bytes()
     assert_equal(len(span3), 8)
-    assert_equal(StringSlice(unsafe_from_utf8=span3), '"string"')
+    assert_equal(StringSpan(unsafe_from_utf8=span3), '"string"')
 
     p.expect(44)  # ,
 
     # Integer
     var span4 = p.expect_value_bytes()
     assert_equal(len(span4), 5)
-    assert_equal(StringSlice(unsafe_from_utf8=span4), "12345")
+    assert_equal(StringSpan(unsafe_from_utf8=span4), "12345")
 
     p.expect(44)  # ,
 
     # Float
     var span5 = p.expect_value_bytes()
     assert_equal(len(span5), 8)
-    assert_equal(StringSlice(unsafe_from_utf8=span5), "-12.34e5")
+    assert_equal(StringSpan(unsafe_from_utf8=span5), "-12.34e5")
 
     p.expect(44)  # ,
 
     # True
     var span6 = p.expect_value_bytes()
     assert_equal(len(span6), 4)
-    assert_equal(StringSlice(unsafe_from_utf8=span6), "true")
+    assert_equal(StringSpan(unsafe_from_utf8=span6), "true")
 
     p.expect(44)  # ,
 
     # False
     var span7 = p.expect_value_bytes()
     assert_equal(len(span7), 5)
-    assert_equal(StringSlice(unsafe_from_utf8=span7), "false")
+    assert_equal(StringSpan(unsafe_from_utf8=span7), "false")
 
     p.expect(44)  # ,
 
     # Null
     var span8 = p.expect_value_bytes()
     assert_equal(len(span8), 4)
-    assert_equal(StringSlice(unsafe_from_utf8=span8), "null")
+    assert_equal(StringSpan(unsafe_from_utf8=span8), "null")
 
     with assert_raises(contains='Encountered EOF when expecting "true"'):
         var p = Parser("tru")

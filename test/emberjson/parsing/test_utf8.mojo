@@ -101,13 +101,13 @@ def test_corpus_is_valid() raises:
         var data: String
         with open(path, "r") as f:
             data = f.read()
-        assert_true(is_valid_utf8(StringSlice(data)))
+        assert_true(is_valid_utf8(StringSpan(data)))
 
 
 def test_utf8_validation_default_on() raises:
     # {"a": "<C0 80>"} — invalid UTF-8 inside a string value, which the
     # parser's scanners do not themselves reject. Kept as raw bytes viewed
-    # through a StringSlice: `String(unsafe_from_utf8=...)` debug-asserts
+    # through a StringSpan: `String(unsafe_from_utf8=...)` debug-asserts
     # validity under -D ASSERT=all, both here and inside the DOM parser's
     # string materialization.
     var prefix = String('{"a": "')
@@ -119,7 +119,7 @@ def test_utf8_validation_default_on() raises:
     bytes.append(0x80)
     for b in suffix.as_bytes():
         bytes.append(b)
-    var bad = StringSlice(unsafe_from_utf8=Span(bytes))
+    var bad = StringSpan(unsafe_from_utf8=Span(bytes))
 
     # Rejected by DEFAULT on every entry point (RFC 8259: JSON text is
     # UTF-8).

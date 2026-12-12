@@ -504,12 +504,7 @@ def run_benchchecks(mut m: Bench) raises:
 
 
 def benchmark_jsonl_parse(mut b: Bencher, p: Path) raises:
-    @always_inline
-    def do() raises {imm p}:
-        var lines = read_lines(p).collect()
-        keep(lines)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm p}: keep(read_lines(p).collect()))
 
 
 def benchmark_ignore_unicode(mut b: Bencher, s: String) raises:
@@ -523,49 +518,25 @@ def benchmark_ignore_unicode(mut b: Bencher, s: String) raises:
 
 
 def benchmark_minify(mut b: Bencher, s: String) raises:
-    @always_inline
-    def do() raises {imm s}:
-        var v = minify(s)
-        keep(v)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm s}: keep(minify(s)))
 
 
 def benchmark_reflection_serialize[T: Movable](mut b: Bencher, data: T) raises:
-    @always_inline
-    def do() raises {imm data}:
-        var a = to_json(data)
-        keep(a)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm data}: keep(to_json(data)))
 
 
 def benchmark_pretty_print(mut b: Bencher, s: Value) raises:
-    @always_inline
-    def do() raises {imm s}:
-        var a = to_json_pretty(s)
-        keep(a)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm s}: keep(to_json_pretty(s)))
 
 
 def benchmark_utf8_validate(mut b: Bencher, s: String) raises:
-    @always_inline
-    def do() raises {imm s}:
-        keep(is_valid_utf8(StringSlice(s)))
-
-    b.iter(do)
+    b.iter(lambda () raises {imm s}: keep(is_valid_utf8(StringSpan(s))))
 
 
 def benchmark_parse_pointer[
     path: StringLiteral
 ](mut b: Bencher, s: String) raises:
-    @always_inline
-    def do() raises {imm s}:
-        var v = parse_pointer(s, String(path))
-        keep(v)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm s}: keep(parse_pointer(s, String(path))))
 
 
 def benchmark_stage1(mut b: Bencher, s: String) raises:
@@ -573,7 +544,7 @@ def benchmark_stage1(mut b: Bencher, s: String) raises:
     # buffers per iteration (matching the Parse* rows' methodology).
     @always_inline
     def do() raises {imm s}:
-        var buf = PaddedBuffer(StringSlice(s).as_bytes())
+        var buf = PaddedBuffer(StringSpan(s).as_bytes())
         var span = buf.span()
         var positions = List[UInt32]()
         structural_index[True](span.unsafe_ptr(), len(span), positions)
@@ -583,12 +554,7 @@ def benchmark_stage1(mut b: Bencher, s: String) raises:
 
 
 def benchmark_document_parse(mut b: Bencher, s: String) raises:
-    @always_inline
-    def do() raises {imm s}:
-        var d = from_json[Document](s)
-        keep(d)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm s}: keep(from_json[Document](s)))
 
 
 def benchmark_batch_parse(mut b: Bencher, docs: List[String]) raises:
@@ -638,12 +604,7 @@ def benchmark_json_parse[strict: Bool = True](mut b: Bencher, s: String) raises:
 
 
 def benchmark_value_stringify(mut b: Bencher, v: Value) raises:
-    @always_inline
-    def do() raises {imm v}:
-        var a = to_json(v)
-        keep(a)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm v}: keep(to_json(v)))
 
 
 comptime LazyCatalogData[origin: ImmOrigin] = Lazy[CatalogData, origin]
@@ -809,16 +770,10 @@ struct Friend(Copyable, Defaultable):
         self.hobbies = List[String]()
 
 
-@__parameter
 def benchmark_deserialize_with_reflection[
     T: Movable & Deinitable
 ](mut b: Bencher, s: String) raises:
-    @always_inline
-    def do() raises {imm s}:
-        var a = from_json[T](s)
-        keep(a)
-
-    b.iter(do)
+    b.iter(lambda () raises {imm s}: keep(from_json[T](s)))
 
 
 comptime unicode = r"""{

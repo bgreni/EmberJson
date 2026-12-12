@@ -318,10 +318,10 @@ def test_long_ints() raises:
     )
     var vals = from_json[LongInts](s)
 
-    assert_equal(vals.i128, Scalar[DType.int128].MIN)
-    assert_equal(vals.i256, Scalar[DType.int256].MAX)
-    assert_equal(vals.u128, Scalar[DType.uint128].MAX)
-    assert_equal(vals.u256, Scalar[DType.uint256].MAX)
+    assert_equal(vals.i128, Scalar[DType.int128].min)
+    assert_equal(vals.i256, Scalar[DType.int256].max)
+    assert_equal(vals.u128, Scalar[DType.uint128].max)
+    assert_equal(vals.u256, Scalar[DType.uint256].max)
 
 
 # `DType.bool` is the one dtype that is not a number on the wire. The legacy

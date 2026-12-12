@@ -107,7 +107,7 @@ def test_float32_exhaustive() raises:
     """
     print("  float32: testing all 4294967296 values ...")
     var bits = UInt64(0)
-    var limit = UInt64(UInt32.MAX) + 1
+    var limit = UInt64(UInt32.max) + 1
     var milestone = UInt64(100_000_000)
     while bits < limit:
         _check_f32(UInt32(bits))
@@ -131,7 +131,7 @@ def test_float64_stratified() raises:
     attempting the infeasible ~5 800-year exhaustive scan.
     """
     comptime SAMPLES = UInt64(500_000_000)
-    comptime STEP = UInt64.MAX // SAMPLES
+    comptime STEP = UInt64.max // SAMPLES
     comptime limit = STEP * SAMPLES
     print(
         "  float64: testing",

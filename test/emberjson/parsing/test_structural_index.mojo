@@ -8,7 +8,7 @@ from emberjson.constants import `{`, `}`, `[`, `]`, `:`, `,`, `"`, `\\`
 from std.testing import assert_equal, assert_true, TestSuite
 
 
-def reference_index(s: StringSlice) -> List[UInt32]:
+def reference_index(s: StringSpan) -> List[UInt32]:
     """Naive scalar mirror of the SIMD structural-index algorithm.
 
     Structural characters: operators outside strings, every real
@@ -44,13 +44,13 @@ def reference_index(s: StringSlice) -> List[UInt32]:
     return out^
 
 
-def simd_index_unpadded(s: StringSlice) -> List[UInt32]:
+def simd_index_unpadded(s: StringSpan) -> List[UInt32]:
     var positions = List[UInt32]()
     structural_index[False](s.unsafe_ptr(), s.byte_length(), positions)
     return positions^
 
 
-def simd_index_padded(s: StringSlice) raises -> List[UInt32]:
+def simd_index_padded(s: StringSpan) raises -> List[UInt32]:
     var buf = PaddedBuffer(s.as_bytes())
     var positions = List[UInt32]()
     var span = buf.span()
@@ -69,7 +69,7 @@ def assert_same_positions(
             assert_equal(a[i], b[i], label + " @ entry " + String(i))
 
 
-def check(s: StringSlice) raises:
+def check(s: StringSpan) raises:
     var expected = reference_index(s)
     assert_same_positions(
         simd_index_unpadded(s), expected, "unpadded: " + String(s)

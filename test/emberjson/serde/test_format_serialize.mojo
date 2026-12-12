@@ -2,7 +2,7 @@ from std.testing import assert_equal, TestSuite
 from emberjson._serde import to_json
 from emberjson import Value, Object, Array, Null, from_json
 from emberjson import to_json_pretty, Rename, Skip
-from std.hashlib import Hasher
+from std.hash import Hasher
 
 
 @fieldwise_init
@@ -144,7 +144,7 @@ def test_serializes_every_arm() raises:
     top["arr"] = Value(top_arr^)
     top["str"] = Value("hello")
     top["int"] = Value(Int64(-42))
-    top["uint"] = Value(UInt64(Int64.MAX) + 10)
+    top["uint"] = Value(UInt64(Int64.max) + 10)
     top["float"] = Value(3.25)
     top["bool"] = Value(True)
     top["null"] = Value(None)

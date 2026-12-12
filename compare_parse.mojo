@@ -14,7 +14,6 @@ comptime BenchResults = Dict[String, Float64]
 comptime iters = 1_000_000
 
 
-@__parameter
 def bench_emberjson(mut b: Bencher, val: String) raises:
     @always_inline
     def do() raises {imm val}:
@@ -26,7 +25,6 @@ def bench_emberjson(mut b: Bencher, val: String) raises:
     b.iter(do)
 
 
-@__parameter
 def bench_stdlib(mut b: Bencher, val: String) raises:
     @always_inline
     def do() raises {imm val}:

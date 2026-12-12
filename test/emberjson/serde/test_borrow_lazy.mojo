@@ -49,8 +49,8 @@ struct LazyRaw[o: ImmOrigin, kind: RawKind](Deserializable, Movable):
         ), "LazyRaw requires a borrowing deserializer"
         return Self(rebind[Span[Byte, Self.o]](d.raw_bytes[Self.kind]()))
 
-    def as_slice(self) -> StringSlice[Self.o]:
-        return StringSlice(unsafe_from_utf8=self._data)
+    def as_slice(self) -> StringSpan[Self.o]:
+        return StringSpan(unsafe_from_utf8=self._data)
 
     def address(self) -> Int:
         return Int(self._data.unsafe_ptr())
@@ -62,10 +62,10 @@ struct LazyRaw[o: ImmOrigin, kind: RawKind](Deserializable, Movable):
 # places on its `cursor` argument.
 def _borrow[
     kind: RawKind
-](s: String) raises DeserializationError -> LazyRaw[ImmutAnyOrigin, kind]:
+](s: String) raises DeserializationError -> LazyRaw[ImmAnyOrigin, kind]:
     var c = EmberJsonCursor(s)
     var d = EmberJsonDeserializer(c=Pointer(to=c))
-    return deserialize[LazyRaw[ImmutAnyOrigin, kind]](d)
+    return deserialize[LazyRaw[ImmAnyOrigin, kind]](d)
 
 
 def test_raw_bytes_str_keeps_quotes() raises:
@@ -152,10 +152,10 @@ def test_cursor_advances_past_borrowed_value() raises:
     var d = EmberJsonDeserializer(c=Pointer(to=c))
     var st = d.begin_seq()
     _ = st.has_next()
-    var first = st.expect_element[LazyRaw[ImmutAnyOrigin, RawKind.Str]]()
+    var first = st.expect_element[LazyRaw[ImmAnyOrigin, RawKind.Str]]()
     assert_equal(String(first.as_slice()), String('"a"'))
     _ = st.has_next()
-    var second = st.expect_element[LazyRaw[ImmutAnyOrigin, RawKind.Str]]()
+    var second = st.expect_element[LazyRaw[ImmAnyOrigin, RawKind.Str]]()
     assert_equal(String(second.as_slice()), String('"b"'))
 
 
@@ -177,13 +177,13 @@ def test_deferred_parse_of_borrowed_bytes() raises:
 def test_conformance_relationships() raises:
     assert_true(
         conforms_to(
-            EmberJsonDeserializer[ImmutAnyOrigin, ParseOptions(), MutAnyOrigin],
+            EmberJsonDeserializer[ImmAnyOrigin, ParseOptions(), MutAnyOrigin],
             Deserializer,
         )
     )
     assert_true(
         conforms_to(
-            EmberJsonDeserializer[ImmutAnyOrigin, ParseOptions(), MutAnyOrigin],
+            EmberJsonDeserializer[ImmAnyOrigin, ParseOptions(), MutAnyOrigin],
             BorrowingDeserializer,
         )
     )
@@ -202,7 +202,7 @@ def test_lazy_string_unsafe_slice_strips_quotes() raises:
     # quotes -- `RawKind.Str` spans include their quotes, so this must strip
     # exactly one byte off each end, and must not decode escapes.
     var wire = String('"a\\"b"')
-    var lz = from_json[LazyString[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyString[ImmAnyOrigin]](wire)
     assert_equal(String(lz.unsafe_as_string_slice()), String('a\\"b'))
     # `get()` does decode the escape.
     assert_equal(lz.get(), String('a"b'))
@@ -211,13 +211,13 @@ def test_lazy_string_unsafe_slice_strips_quotes() raises:
 def test_lazy_int_kind_mismatch_raises() raises:
     var wire = String('"not an int"')
     with assert_raises():
-        _ = from_json[LazyInt[ImmutAnyOrigin]](wire)
+        _ = from_json[LazyInt[ImmAnyOrigin]](wire)
 
 
 def test_lazy_float_kind_mismatch_raises() raises:
     var wire = String("[1, 2]")
     with assert_raises():
-        _ = from_json[LazyFloat[ImmutAnyOrigin]](wire)
+        _ = from_json[LazyFloat[ImmAnyOrigin]](wire)
 
 
 def test_lazy_span_aliases_the_input() raises:
@@ -226,7 +226,7 @@ def test_lazy_span_aliases_the_input() raises:
     var wire = String('   "borrowed"')
     var base = Int(wire.unsafe_ptr())
     var limit = base + wire.byte_length()
-    var lz = from_json[LazyString[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyString[ImmAnyOrigin]](wire)
     var addr = Int(lz.unsafe_as_string_slice().unsafe_ptr())
     assert_true(addr >= base)
     assert_true(addr < limit)
@@ -234,13 +234,13 @@ def test_lazy_span_aliases_the_input() raises:
 
 def test_lazy_serialize_string_via_new_serializer() raises:
     var wire = String('"hello"')
-    var lz = from_json[LazyString[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyString[ImmAnyOrigin]](wire)
     assert_equal(to_json(lz), String('"hello"'))
 
 
 def test_lazy_serialize_value_via_new_serializer() raises:
     var wire = String('{"a": [1, 2, 3]}')
-    var lz = from_json[LazyValue[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyValue[ImmAnyOrigin]](wire)
     assert_equal(to_json(lz), String('{"a":[1,2,3]}'))
 
 
@@ -258,7 +258,7 @@ def test_serialize_reencodes_rather_than_echoing() raises:
     # grew no raw hook), so what is left to assert is the re-encoding
     # itself.
     var wire = String('{"a": [1, 2, 3]}')
-    var lz = from_json[LazyValue[ImmutAnyOrigin]](wire)
+    var lz = from_json[LazyValue[ImmAnyOrigin]](wire)
 
     var out = to_json(lz)
     assert_equal(out, String('{"a":[1,2,3]}'))
@@ -266,7 +266,7 @@ def test_serialize_reencodes_rather_than_echoing() raises:
 
     # The captured span is still the original bytes -- only `serialize`
     # normalizes.
-    assert_equal(String(StringSlice(unsafe_from_utf8=lz._data)), wire)
+    assert_equal(String(StringSpan(unsafe_from_utf8=lz._data)), wire)
 
 
 # REMOVED IN TASK 8: `test_lazy_default_kind_picks_seq_for_array_struct`.
@@ -287,7 +287,7 @@ struct _LazyRecord(Copyable, Movable):
 
 def test_lazy_default_kind_is_map_for_plain_struct() raises:
     var wire = String('{"x": 1, "y": 2}')
-    var lz = from_json[Lazy[_LazyRecord, ImmutAnyOrigin]](wire)
+    var lz = from_json[Lazy[_LazyRecord, ImmAnyOrigin]](wire)
     var r = lz.get()
     assert_equal(r.x, 1)
     assert_equal(r.y, 2)
@@ -303,7 +303,7 @@ def test_lazy_serialize_surfaces_get_failure() raises:
     # that surfaces through `to_json`, not crash or produce bad
     # output silently.
     var wire = String('{"x": 1}')
-    var lz = from_json[Lazy[_LazyRecord, ImmutAnyOrigin]](wire)
+    var lz = from_json[Lazy[_LazyRecord, ImmAnyOrigin]](wire)
 
     with assert_raises():
         _ = lz.get()  # sanity: get() itself does fail on this input

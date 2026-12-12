@@ -171,7 +171,7 @@ def test_pointer_invalid_tilde_escape_is_a_syntax_error() raises:
 def test_pointer_index_overflow_falls_back_to_string_key() raises:
     with assert_raises():
         _ = parse_int("26678799368473580175")
-    assert_equal(parse_int("9223372036854775807"), Int.MAX)
+    assert_equal(parse_int("9223372036854775807"), Int.max)
     var j = from_json[Value](
         '{"26678799368473580175": 1, "99999999999999999999": 2}'
     )

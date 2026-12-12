@@ -94,7 +94,7 @@ def coin_flip(mut rng: Rng) raises -> Bool:
     return rng.rand_bool()
 
 
-def _tape_doc[indexed: Bool](s: StringSlice) raises -> Document:
+def _tape_doc[indexed: Bool](s: StringSpan) raises -> Document:
     """Builds a Document through one specific tape engine (padding even
     tiny inputs so both engines run on every fuzz case)."""
     var sink = TapeSink(
@@ -114,7 +114,7 @@ def _tape_doc[indexed: Bool](s: StringSlice) raises -> Document:
     return Document(tape^, strings^, False)
 
 
-def check_engines_agree(s: StringSlice) raises:
+def check_engines_agree(s: StringSpan) raises:
     """Differential oracle: the byte-walk and index-driven tape engines
     must return the same accept/reject verdict on any input and, on
     accept, byte-identical serialization."""
@@ -141,7 +141,7 @@ def check_engines_agree(s: StringSlice) raises:
         assert_equal(out_walk, out_idx)
 
 
-def _mutate(s: StringSlice, mut rng: Rng) raises -> List[Byte]:
+def _mutate(s: StringSpan, mut rng: Rng) raises -> List[Byte]:
     """Byte-level corruption of `s`.
 
     Slicing a valid document (the other corruption mode) can only ever
@@ -198,7 +198,7 @@ def test_parse(var s: String) raises:
         # Byte-mutated variants reach the escape / control-char /
         # UTF-8 validators that slicing alone cannot.
         var mutated = _mutate(s, rng)
-        check_engines_agree(StringSlice(unsafe_from_utf8=Span(mutated)))
+        check_engines_agree(StringSpan(unsafe_from_utf8=Span(mutated)))
         assert_equal(
             is_valid_utf8(Span(mutated)),
             _is_valid_utf8_scalar(mutated.unsafe_ptr(), len(mutated)),
@@ -214,7 +214,7 @@ def _run_fuzz_tests() raises:
     var iters = 100
     print("Running fuzzy tests...")
     var test = PropTest(config=PropTestConfig(runs=iters))
-    test.test[test_parse](JsonStringStrategy())
+    test.test(JsonStringStrategy(), test_parse)
     print("Test passed!")
 
 

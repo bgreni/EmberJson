@@ -23,7 +23,7 @@ __extension Value:
     @staticmethod
     def _get_self(
         py_self: PythonObject,
-    ) -> UnsafePointer[Self, MutAnyOrigin]:
+    ) -> Pointer[Self, MutAnyOrigin]:
         try:
             return py_self.downcast_value_ptr[Self]()
         except e:
@@ -50,7 +50,7 @@ __extension Value:
         if k:
             var s = k[]
             if not s.startswith("/"):
-                s = "/" + s
+                s = String("/", s)
             return PythonObject(alloc=self.get(s).copy())
 
         raise Error("key is not an integer or string: ", key)
