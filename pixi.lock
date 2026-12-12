@@ -75,7 +75,7 @@ environments:
       - conda: https://conda.modular.com/max-nightly/linux-64/mojo-compiler-1.3.0rc1-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mblack-26.8.0rc1-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0rc1-libpython_release.conda
-      - conda_source: emberserde[9b28c5be] @ ../EmberSerde
+      - conda_source: emberserde[0b449449] @ git+https://github.com/bgreni/emberserde?rev=065afa7ddf94a6d64814a57f44ed9d4b1ffbe549#065afa7ddf94a6d64814a57f44ed9d4b1ffbe549
       linux-aarch64:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/bzip2-1.0.8-h4777abc_10.conda
@@ -128,7 +128,7 @@ environments:
       - conda: https://conda.modular.com/max-nightly/linux-aarch64/mojo-compiler-1.3.0rc1-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mblack-26.8.0rc1-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0rc1-libpython_release.conda
-      - conda_source: emberserde[10d63073] @ ../EmberSerde
+      - conda_source: emberserde[a8999021] @ git+https://github.com/bgreni/emberserde?rev=065afa7ddf94a6d64814a57f44ed9d4b1ffbe549#065afa7ddf94a6d64814a57f44ed9d4b1ffbe549
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/_python_abi3_support-1.0-hd8ed1ab_3.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.7.22-hbd8a1cb_0.conda
@@ -175,7 +175,7 @@ environments:
       - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0rc1-libpython_release.conda
       - conda: https://conda.modular.com/max-nightly/osx-arm64/mojo-1.3.0rc1-release.conda
       - conda: https://conda.modular.com/max-nightly/osx-arm64/mojo-compiler-1.3.0rc1-release.conda
-      - conda_source: emberserde[2969f6d1] @ ../EmberSerde
+      - conda_source: emberserde[b376d7c4] @ git+https://github.com/bgreni/emberserde?rev=065afa7ddf94a6d64814a57f44ed9d4b1ffbe549#065afa7ddf94a6d64814a57f44ed9d4b1ffbe549
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
   build_number: 20
@@ -2090,7 +2090,42 @@ packages:
   run_exports: {}
   size: 59322480
   timestamp: 1796975127592
-- conda_source: emberserde[10d63073] @ ../EmberSerde
+- conda_source: emberserde[0b449449] @ git+https://github.com/bgreni/emberserde?rev=065afa7ddf94a6d64814a57f44ed9d4b1ffbe549#065afa7ddf94a6d64814a57f44ed9d4b1ffbe549
+  version: 0.2.0
+  build: hb0f4dca_0
+  subdir: linux-64
+  variants:
+    target_platform: linux-64
+  depends:
+  - mojo-compiler ==1.3.0rc1
+  build_packages:
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/bzip2-1.0.8-hda65f42_10.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/ld_impl_linux-64-2.46.1-default_hbd61a6d_103.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libexpat-2.11.0-hd2095e1_0.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libffi-3.7.0-h81df57d_1.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_8.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_8.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/liblzma-5.8.5-h7cc23a3_0.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libnsl-2.0.1-hb9d3cd8_1.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libsqlite-3.55.0-h0737f62_100.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libuuid-2.42.4-hcfc3c73_1.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libxcrypt-4.4.38-h280c20c_0.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/python-3.10.22-h267e890_0_cpython.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/readline-8.3-h45f7bd0_2.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/tk-8.6.13-noxft_h1df4ec4_4.conda
+  - conda: https://conda.anaconda.org/conda-forge/linux-64/zstd-1.5.7-hb78ec9c_7.conda
+  - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda
+  - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
+  - conda: https://conda.modular.com/max-nightly/linux-64/mojo-compiler-1.3.0rc1-release.conda
+  - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0rc1-nolibpython_release.conda
+- conda_source: emberserde[a8999021] @ git+https://github.com/bgreni/emberserde?rev=065afa7ddf94a6d64814a57f44ed9d4b1ffbe549#065afa7ddf94a6d64814a57f44ed9d4b1ffbe549
+  version: 0.2.0
+  build: he8cfe8b_0
+  subdir: linux-aarch64
   variants:
     target_platform: linux-aarch64
   depends:
@@ -2120,7 +2155,10 @@ packages:
   - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
   - conda: https://conda.modular.com/max-nightly/linux-aarch64/mojo-compiler-1.3.0rc1-release.conda
   - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0rc1-libpython_release.conda
-- conda_source: emberserde[2969f6d1] @ ../EmberSerde
+- conda_source: emberserde[b376d7c4] @ git+https://github.com/bgreni/emberserde?rev=065afa7ddf94a6d64814a57f44ed9d4b1ffbe549#065afa7ddf94a6d64814a57f44ed9d4b1ffbe549
+  version: 0.2.0
+  build: h60d57d3_0
+  subdir: osx-arm64
   variants:
     target_platform: osx-arm64
   depends:
@@ -2145,32 +2183,3 @@ packages:
   - conda: https://conda.anaconda.org/conda-forge/osx-arm64/zstd-1.6.0-hc9dc16f_0.conda
   - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0rc1-libpython_release.conda
   - conda: https://conda.modular.com/max-nightly/osx-arm64/mojo-compiler-1.3.0rc1-release.conda
-- conda_source: emberserde[9b28c5be] @ ../EmberSerde
-  variants:
-    target_platform: linux-64
-  depends:
-  - mojo-compiler ==1.3.0rc1
-  build_packages:
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/bzip2-1.0.8-hda65f42_10.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/ld_impl_linux-64-2.46.1-default_hbd61a6d_103.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libexpat-2.11.0-hd2095e1_0.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libffi-3.7.0-h81df57d_1.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libgcc-16.2.0-ha9f2e26_8.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libgomp-16.2.0-he0feb66_8.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/liblzma-5.8.5-h7cc23a3_0.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libnsl-2.0.1-hb9d3cd8_1.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libsqlite-3.55.0-h0737f62_100.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libuuid-2.42.4-hcfc3c73_1.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libxcrypt-4.4.38-h280c20c_0.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/libzlib-1.3.2-hc0fcb76_4.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/ncurses-6.6-hdb14827_1.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/openssl-3.6.5-h781a0a9_0.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/python-3.10.22-h267e890_0_cpython.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/readline-8.3-h45f7bd0_2.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/tk-8.6.13-noxft_h1df4ec4_4.conda
-  - conda: https://conda.anaconda.org/conda-forge/linux-64/zstd-1.5.7-hb78ec9c_7.conda
-  - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.11.20-hbd8a1cb_0.conda
-  - conda: https://conda.anaconda.org/conda-forge/noarch/tzdata-2026e-h5d301ff_0.conda
-  - conda: https://conda.modular.com/max-nightly/linux-64/mojo-compiler-1.3.0rc1-release.conda
-  - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0rc1-nolibpython_release.conda

@@ -30,8 +30,10 @@ float_round_trip = { cmd = "mojo -D ASSERT=all -I . test_float_roundtrip.mojo" }
 demo = { cmd = "mojo -I . reflection_demo.mojo" }
 
 [dependencies]
-# Local checkout of emberserde (sibling directory), built from source.
-emberserde = { path = "../EmberSerde" }
+# Pinned to a commit so it only moves when this rev is bumped, and so the
+# nightly canary can re-solve emberserde's build environment against a new
+# compiler (`pixi update mojo emberserde`) without also pulling new commits.
+emberserde = { git = "https://github.com/bgreni/EmberSerde.git", rev = "065afa7ddf94a6d64814a57f44ed9d4b1ffbe549" }
 mojo = "==1.3.0rc1"
 
 
@@ -50,11 +52,11 @@ mojo-compiler = "==1.3.0rc1"
 # `array`, `lazy`, `schema`, `traits`, `_serde/`), so `mojo precompile`
 # needs its `.mojoc` next to the compiler (build env) and consumers need it
 # at run time -- the workspace [dependencies] entry above only covers dev
-# tasks. Keep all three in sync.
+# tasks. Keep all three in sync, `rev` included.
 [package.build-dependencies]
 mojo-compiler = "==1.3.0rc1"
-emberserde = { path = "../EmberSerde" }
+emberserde = { git = "https://github.com/bgreni/EmberSerde.git", rev = "065afa7ddf94a6d64814a57f44ed9d4b1ffbe549" }
 
 [package.run-dependencies]
 mojo-compiler = "==1.3.0rc1"
-emberserde = { path = "../EmberSerde" }
+emberserde = { git = "https://github.com/bgreni/EmberSerde.git", rev = "065afa7ddf94a6d64814a57f44ed9d4b1ffbe549" }
