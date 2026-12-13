@@ -244,11 +244,6 @@ def to_string(var i: UInt32) -> String:
     )
 
 
-def constrain_json_type[T: Copyable]():
-    comptime valid = T == Int64 or T == UInt64 or T == Float64 or T == String or T == Bool or T == Object or T == Array or T == Null
-    comptime assert valid, "Invalid type for JSON"
-
-
 @always_inline
 def _handle_escape(c: Byte, mut writer: Some[Writer]):
     if c == `"`:

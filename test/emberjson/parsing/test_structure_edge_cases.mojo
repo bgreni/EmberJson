@@ -41,17 +41,17 @@ def test_duplicate_keys() raises:
     var json = from_json[
         Value, ParseOptions(strict_mode=StrictOptions.LENIENT)
     ](s)
-    assert_equal(json.object()["a"].int(), 2)
-    assert_equal(len(json.object()), 1)
+    assert_equal(json["a"], 2)
+    assert_equal(len(json), 1)
 
     with assert_raises():
         _ = from_json[Value](s)
 
     s = '{"a": 1, "b": 2, "a": "foo"}'
     json = from_json[Value, ParseOptions(strict_mode=StrictOptions.LENIENT)](s)
-    assert_equal(json.object()["a"].string(), "foo")
-    assert_equal(json.object()["b"].int(), 2)
-    assert_equal(len(json.object()), 2)
+    assert_equal(json["a"], "foo")
+    assert_equal(json["b"], 2)
+    assert_equal(len(json), 2)
 
 
 def test_trailing_commas() raises:
@@ -88,7 +88,7 @@ def test_control_chars() raises:
 
     # Although they are valid as whitespace outside strings
     var json = from_json[Value](" \n [ \t 1 \r ] \n ")
-    assert_equal(json.array()[0].int(), 1)
+    assert_equal(json[0], 1)
 
 
 def main() raises:

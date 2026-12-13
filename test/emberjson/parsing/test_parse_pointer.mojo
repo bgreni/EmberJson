@@ -48,12 +48,12 @@ def test_basic_paths() raises:
 
 def test_pointer_semantics() raises:
     # RFC 6901 escaping: ~1 -> / and ~0 -> ~
-    assert_equal(parse_pointer(DOC, "/sla~1sh").int(), 1)
-    assert_equal(parse_pointer(DOC, "/til~0de").int(), 2)
+    assert_equal(parse_pointer(DOC, "/sla~1sh"), 1)
+    assert_equal(parse_pointer(DOC, "/til~0de"), 2)
     # Integer tokens double as object keys.
-    assert_equal(parse_pointer(DOC, "/0").string(), "int-keyed")
+    assert_equal(parse_pointer(DOC, "/0"), "int-keyed")
     # Document keys containing JSON escapes match their decoded spelling.
-    assert_equal(parse_pointer(DOC, "/escbd").int(), 3)
+    assert_equal(parse_pointer(DOC, "/escbd"), 3)
 
 
 def test_errors() raises:
@@ -79,7 +79,7 @@ def test_off_path_contract() raises:
     # the documented contract of partial access. Both siblings before and
     # after the target may be garbage scalars.
     var s = '{"bad": nope, "good": 1, "worse": 12x34}'
-    assert_equal(parse_pointer(s, "/good").int(), 1)
+    assert_equal(parse_pointer(s, "/good"), 1)
     # The same document is rejected by the full parser.
     with assert_raises():
         _ = from_json[Value](s)
@@ -92,7 +92,7 @@ def test_off_path_contract() raises:
 def test_empty_pointer_full_validation() raises:
     # The empty pointer parses the whole document with full validation.
     var v = parse_pointer('{"a": 1}', "")
-    assert_equal(v["a"].int(), 1)
+    assert_equal(v["a"], 1)
     with assert_raises():
         _ = parse_pointer('{"a": nope}', "")
 
@@ -133,7 +133,7 @@ def test_truncated_document_after_colon_raises_instead_of_aborting() raises:
 
 
 def test_parse_pointer_agrees_on_escapes() raises:
-    assert_equal(parse_pointer('{"h~éllo": 1}', "/h~0éllo").int(), 1)
+    assert_equal(parse_pointer('{"h~éllo": 1}', "/h~0éllo"), 1)
     with assert_raises():
         _ = parse_pointer('{"x~2y": 16}', "/x~2y")
 

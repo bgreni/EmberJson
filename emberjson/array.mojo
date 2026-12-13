@@ -76,10 +76,12 @@ struct Array(JsonValue, Sized):
     @always_inline
     def __init__(out self: Array, *, parse_string: String) raises:
         var v = Value(parse_string=parse_string)
-        if not v.is_array():
-            raise Error("Expected a JSON array")
         self = Self()
-        swap(self, v.array())
+        match v:
+            case .array(ref arr):
+                swap(self, arr)
+            case _:
+                raise Error("Expected a JSON array")
 
     @always_inline
     def __getitem__(ref self, ind: Some[Indexer]) -> ref[self._data[ind]] Value:

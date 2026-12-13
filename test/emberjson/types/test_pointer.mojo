@@ -22,20 +22,20 @@ def test_rfc6901() raises:
     )
     var j = Value(parse_string=json_str)
 
-    assert_equal(j.get("").object()["foo"].array()[0].string(), "bar")
+    assert_equal(j.get("")["foo"][0], "bar")
 
-    assert_equal(j.get("/foo").array()[0].string(), "bar")
-    assert_equal(j.get("/foo/0").string(), "bar")
-    assert_equal(j.get("/").int(), 0)
-    assert_equal(j.get("/a~1b").int(), 1)
-    assert_equal(j.get("/c%d").int(), 2)
-    assert_equal(j.get("/e^f").int(), 3)
-    assert_equal(j.get("/g|h").int(), 4)
-    assert_equal(j.get("/i\\j").int(), 5)
-    assert_equal(j.get('/k"l').int(), 6)
-    assert_equal(j.get("/ ").int(), 7)
-    assert_equal(j.get("/m~0n").int(), 8)
-    assert_equal(j.get("/0123").int(), 9)
+    assert_equal(j.get("/foo")[0], "bar")
+    assert_equal(j.get("/foo/0"), "bar")
+    assert_equal(j.get("/"), 0)
+    assert_equal(j.get("/a~1b"), 1)
+    assert_equal(j.get("/c%d"), 2)
+    assert_equal(j.get("/e^f"), 3)
+    assert_equal(j.get("/g|h"), 4)
+    assert_equal(j.get("/i\\j"), 5)
+    assert_equal(j.get('/k"l'), 6)
+    assert_equal(j.get("/ "), 7)
+    assert_equal(j.get("/m~0n"), 8)
+    assert_equal(j.get("/0123"), 9)
 
 
 def test_errors() raises:
@@ -53,8 +53,8 @@ def test_errors() raises:
 
 def test_array_idx() raises:
     var j = Value(parse_string="[10, 20]")
-    assert_equal(j.get("/0").int(), 10)
-    assert_equal(j.get("/1").int(), 20)
+    assert_equal(j.get("/0"), 10)
+    assert_equal(j.get("/1"), 20)
 
     with assert_raises():
         _ = j.get("/2")  # OOB
@@ -72,11 +72,11 @@ def test_explicit_pointer_index() raises:
 
     var j = Value(parse_string='{"foo": ["bar", "baz"]}')
     ref val = j.get(ptr)
-    assert_equal(val.string(), "baz")
+    assert_equal(val, "baz")
 
     comptime ptr2 = PointerIndex.try_from_string("/foo/0")
     comptime assert ptr2 is not None
-    assert_equal(j.get(materialize[ptr2]().value()).string(), "bar")
+    assert_equal(j.get(materialize[ptr2]().value()), "bar")
 
 
 def test_getattr_method() raises:
@@ -102,11 +102,11 @@ def test_unicode_keys() raises:
     var j = Value(
         parse_string='{"🔥": "fire", "🚀": "rocket", "key with spaces": 1}'
     )
-    assert_equal(j.get("/🔥").string(), "fire")
-    assert_equal(j.`🔥`.string(), "fire")
-    assert_equal(j.get("/🚀").string(), "rocket")
-    assert_equal(j.get("/key with spaces").int(), 1)
-    assert_equal(j.`key with spaces`.int(), 1)
+    assert_equal(j.get("/🔥"), "fire")
+    assert_equal(j.`🔥`, "fire")
+    assert_equal(j.get("/🚀"), "rocket")
+    assert_equal(j.get("/key with spaces"), 1)
+    assert_equal(j.`key with spaces`, 1)
 
 
 def test_value_sugar() raises:
@@ -121,28 +121,28 @@ def test_value_sugar() raises:
     # j.users returns ref Value(Array)
     # [0] returns ref Value(Object)
     # .name returns ref Value(String)
-    assert_equal(j.users[0].name.string(), "alice")
-    assert_equal(j.users[1].id.int(), 2)
+    assert_equal(j.users[0].name, "alice")
+    assert_equal(j.users[1].id, 2)
 
     # Write chain
     j.users[0].name = "Alice Cooper"
-    assert_equal(j.users[0].name.string(), "Alice Cooper")
+    assert_equal(j.users[0].name, "Alice Cooper")
 
     # Mixed with backtick syntax on intermediate Value
     # j.users[1] is a Value, we can use backticks on it
-    assert_equal(j.users[1].`/name`.string(), "bob")
+    assert_equal(j.users[1].`/name`, "bob")
 
     # Write using backticks on intermediate Value
     j.users[1].`name` = "Bob Dylan"
-    assert_equal(j.users[1].name.string(), "Bob Dylan")
+    assert_equal(j.users[1].name, "Bob Dylan")
 
 
 def test_pointer_escape_preserves_non_ascii_bytes() raises:
     var j = from_json[Value]('{"h~éllo": 1, "é~x": 2, "~é": 3, "a/😀": 4}')
-    assert_equal(j.get("/h~0éllo").int(), 1)
-    assert_equal(j.get("/é~0x").int(), 2)
-    assert_equal(j.get("/~0é").int(), 3)
-    assert_equal(j.get("/a~1😀").int(), 4)
+    assert_equal(j.get("/h~0éllo"), 1)
+    assert_equal(j.get("/é~0x"), 2)
+    assert_equal(j.get("/~0é"), 3)
+    assert_equal(j.get("/a~1😀"), 4)
     assert_equal(unescape("h~0éllo"), "h~éllo")
     assert_equal(unescape("h~0éllo").byte_length(), 7)
 
@@ -162,10 +162,10 @@ def test_pointer_invalid_tilde_escape_is_a_syntax_error() raises:
         with assert_raises():
             _ = j.get(p)
     # the same keys stay reachable through the RFC spelling
-    assert_equal(j.get("/~0").int(), 5)
-    assert_equal(j.get("/x~02y").int(), 16)
-    assert_equal(j.get("/a~0b").int(), 7)
-    assert_equal(j.get("/~01").int(), 9)
+    assert_equal(j.get("/~0"), 5)
+    assert_equal(j.get("/x~02y"), 16)
+    assert_equal(j.get("/a~0b"), 7)
+    assert_equal(j.get("/~01"), 9)
 
 
 def test_pointer_index_overflow_falls_back_to_string_key() raises:
@@ -175,12 +175,10 @@ def test_pointer_index_overflow_falls_back_to_string_key() raises:
     var j = from_json[Value](
         '{"26678799368473580175": 1, "99999999999999999999": 2}'
     )
-    assert_equal(j.get("/26678799368473580175").int(), 1)
-    assert_equal(j.get("/99999999999999999999").int(), 2)
+    assert_equal(j.get("/26678799368473580175"), 1)
+    assert_equal(j.get("/99999999999999999999"), 2)
     assert_equal(
-        parse_pointer(
-            '{"27218869431608750394": 2}', "/27218869431608750394"
-        ).int(),
+        parse_pointer('{"27218869431608750394": 2}', "/27218869431608750394"),
         2,
     )
 

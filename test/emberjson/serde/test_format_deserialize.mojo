@@ -94,35 +94,35 @@ def test_deserialize_any_returns_object_value() raises:
 def test_value_deserialize_scalar_int() raises:
     var v = from_json[Value]("-42")
     assert_true(v.is_int())
-    assert_equal(v.int(), Int64(-42))
+    assert_equal(v, Int64(-42))
 
 
 def test_value_deserialize_scalar_uint() raises:
     var v = from_json[Value]("18446744073709551615")
     assert_true(v.is_uint())
-    assert_equal(v.uint(), UInt64.max)
+    assert_equal(v, UInt64.max)
 
 
 def test_value_deserialize_scalar_float() raises:
     var v = from_json[Value]("3.5")
     assert_true(v.is_float())
-    assert_equal(v.float(), Float64(3.5))
+    assert_equal(v, Float64(3.5))
 
 
 def test_value_deserialize_scalar_string() raises:
     var v = from_json[Value]('"hi"')
     assert_true(v.is_string())
-    assert_equal(v.string(), String("hi"))
+    assert_equal(v, String("hi"))
 
 
 def test_value_deserialize_scalar_bool() raises:
     var t = from_json[Value]("true")
     assert_true(t.is_bool())
-    assert_true(t.bool())
+    assert_equal(t, True)
 
     var f = from_json[Value]("false")
     assert_true(f.is_bool())
-    assert_false(f.bool())
+    assert_equal(f, False)
 
 
 def test_value_deserialize_scalar_null() raises:
@@ -133,8 +133,8 @@ def test_value_deserialize_scalar_null() raises:
 def test_array_deserialize_direct() raises:
     var a = from_json[Array]("[1,2,3]")
     assert_equal(len(a), 3)
-    assert_equal(a[0].int(), Int64(1))
-    assert_equal(a[2].int(), Int64(3))
+    assert_equal(a[0], Int64(1))
+    assert_equal(a[2], Int64(3))
 
 
 def test_array_deserialize_empty() raises:
@@ -144,8 +144,8 @@ def test_array_deserialize_empty() raises:
 
 def test_object_deserialize_direct() raises:
     var o = from_json[Object]('{"x":1,"y":2}')
-    assert_equal(o["x"].int(), Int64(1))
-    assert_equal(o["y"].int(), Int64(2))
+    assert_equal(o["x"], Int64(1))
+    assert_equal(o["y"], Int64(2))
 
 
 def test_object_deserialize_empty() raises:
@@ -230,7 +230,7 @@ def test_object_duplicate_keys_last_write_wins_in_lenient_mode() raises:
     comptime lenient = ParseOptions(strict_mode=StrictOptions.LENIENT)
     var o = from_json[Object, lenient]('{"a":1,"a":2}')
     assert_equal(len(o), 1)
-    assert_equal(o["a"].int(), 2)
+    assert_equal(o["a"], 2)
 
 
 def test_dict_rejects_duplicate_keys_in_strict_mode() raises:

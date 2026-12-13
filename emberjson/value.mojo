@@ -2,11 +2,9 @@ from .object import Object
 from .array import Array
 from .utils import (
     will_overflow,
-    constrain_json_type,
     write_escaped_string,
     ByteView,
 )
-from std.utils.variant import Variant
 from .traits import JsonValue
 from ._deserialize import parse_root
 from ._deserialize._errors import expected_value
@@ -87,55 +85,76 @@ struct Null(JsonValue, TrivialRegisterPassable):
         return Null()
 
 
-struct Value(JsonValue, Sized):
-    """Top level JSON object, representing any valid JSON value."""
+union Value(JsonValue, Sized):
+    """Top level JSON object, representing any valid JSON value.
 
-    comptime Type = Variant[
-        Int64, UInt64, Float64, String, Bool, Object, Array, Null
-    ]
-    var _data: Self.Type
+    Read the payload with `match`:
+
+    ```mojo
+    from emberjson import Value
+
+    var v = Value(parse_string='{"name": "ember"}')
+    match v:
+        case .object(ref obj):
+            print(obj["name"])
+        case _:
+            pass
+    ```
+    """
+
+    case int(Int64)
+    """A JSON number that fits in a signed 64-bit integer."""
+    case uint(UInt64)
+    """A JSON number above `Int64.max` that fits in an unsigned 64-bit
+    integer."""
+    case float(Float64)
+    """A JSON number with a fraction or an exponent."""
+    case string(String)
+    """A JSON string."""
+    case bool(Bool)
+    """A JSON `true` or `false`."""
+    case object(Object)
+    """A JSON object."""
+    case array(Array)
+    """A JSON array."""
+    case null()
+    """A JSON `null`."""
 
     # `Value` is mutually recursive with `Object`/`Array` (which hold
-    # `List[Value]`), so the compiler can no longer prove it is *implicitly*
-    # deletable and refuses to synthesize the destructor/move. An explicit
-    # (empty) `__del__` breaks the cycle: fields are still destroyed
-    # automatically after it runs, and copy/move synthesis is re-enabled.
+    # `List[Value]`), so the compiler can't prove it is implicitly
+    # deinitable. An explicit (empty) destructor breaks the cycle: the
+    # payload is still destroyed automatically after it runs.
     def __deinit__(deinit self):
         pass
 
     @always_inline
     def __init__(out self):
-        self._data = Null()
+        self = .null()
 
     @implicit
     @always_inline
     def __init__(out self, n: NoneType._mlir_type):
-        self._data = Null()
-
-    @implicit
-    @always_inline
-    def __init__(out self, var v: Self.Type):
-        self._data = v^
+        self = .null()
 
     @implicit
     @always_inline
     def __init__(out self, v: Int64):
-        self._data = v
+        self = .int(v)
 
     @implicit
     @always_inline
     def __init__(out self, v: UInt64):
-        self._data = v
+        self = .uint(v)
 
     @implicit
     @always_inline
     def __init__(out self, v: IntLiteral):
         if v < 0:
-            self._data = Int64(v)
+            self = .int(Int64(v))
         elif UInt64(v) > Int64.max.cast[DType.uint64]():
-            self._data = UInt64(v)
+            self = .uint(UInt64(v))
         else:
-            self._data = Int64(v)
+            self = .int(Int64(v))
 
     @implicit
     @always_inline
@@ -143,7 +162,7 @@ struct Value(JsonValue, Sized):
         comptime assert (
             bit_width_of[DType.int]() <= bit_width_of[DType.int64]()
         ), "Cannot fit index width into 64 bits for signed integer"
-        self._data = Int64(v)
+        self = .int(Int64(v))
 
     @implicit
     @always_inline
@@ -151,27 +170,27 @@ struct Value(JsonValue, Sized):
         comptime assert (
             bit_width_of[DType.int]() <= bit_width_of[DType.uint64]()
         ), "Cannot fit index width into 64 bits for unsigned integer"
-        self._data = UInt64(v)
+        self = .uint(UInt64(v))
 
     @implicit
     @always_inline
     def __init__(out self, v: Float64):
-        self._data = v
+        self = .float(v)
 
     @implicit
     @always_inline
     def __init__(out self, var v: Object):
-        self._data = v^
+        self = .object(v^)
 
     @implicit
     @always_inline
     def __init__(out self, var v: Array):
-        self._data = v^
+        self = .array(v^)
 
     @implicit
     @always_inline
     def __init__(out self, var v: String):
-        self._data = v^
+        self = .string(v^)
 
     @always_inline
     def __init__(out self, *, parse_string: String) raises:
@@ -203,17 +222,17 @@ struct Value(JsonValue, Sized):
     @implicit
     @always_inline
     def __init__(out self, var v: StringLiteral):
-        self._data = String(v)
+        self = .string(String(v))
 
     @implicit
     @always_inline
     def __init__(out self, v: Null):
-        self._data = v
+        self = .null()
 
     @implicit
     @always_inline
     def __init__(out self, v: Bool):
-        self._data = v
+        self = .bool(v)
 
     def __init__(
         out self,
@@ -227,245 +246,254 @@ struct Value(JsonValue, Sized):
         var obj = Object()
         for i in range(len(keys)):
             obj[keys[i]] = values[i].copy()
-        self._data = obj^
+        self = .object(obj^)
 
     def __init__(out self, var *values: Value, __list_literal__: NoneType):
         var arr = Array()
         for val in values:
             arr.append(val.copy())
-        self._data = arr^
+        self = .array(arr^)
 
     def __eq__(self, other: Self) -> Bool:
-        if (self.is_int() or self.is_uint()) and (
-            other.is_int() or other.is_uint()
-        ):
-            if self.is_int():
-                if other.is_int() or not will_overflow(other.uint()):
-                    return self.int() == other.int()
-                return False
-            elif self.is_uint():
-                if other.is_uint() or other.int() > 0:
-                    return self.uint() == other.uint()
-                return False
-
-        if (
-            self._data._storage.get_discriminant()
-            != other._data._storage.get_discriminant()
-        ):
-            return False
-        elif self.isa[Float64]():
-            return self.float() == other.float()
-        elif self.isa[String]():
-            return self.string() == other.string()
-        elif self.isa[Bool]():
-            return self.bool() == other.bool()
-        elif self.isa[Object]():
-            return self.object() == other.object()
-        elif self.isa[Array]():
-            return self.array() == other.array()
-        elif self.isa[Null]():
-            return True
-        abort("unreachable: Value.__eq__")
-
-    def __len__(self) -> Int:
-        if self.is_array():
-            return len(self.array())
-        if self.is_object():
-            return len(self.object())
-        if self.is_string():
-            return self.string().byte_length()
-        return -1
-
-    def __contains__(self, v: Value) raises -> Bool:
-        if self.is_array():
-            return v in self.array().copy()
-        if not v.isa[String]():
-            raise Error("expected string key")
-        return v.string() in self.object().copy()
-
-    def __getitem__(ref self, ind: Some[Indexer]) raises -> ref[self] Value:
-        if not self.is_array():
-            raise Error("Expected numerical index for array")
-        return Pointer(to=self.array()[ind]).unsafe_origin_cast[
-            origin_of(self)
-        ]()[]
-
-    def __getitem__(ref self, key: String) raises -> ref[self] Value:
-        if not self.is_object():
-            raise Error("Expected string key for object")
-        return Pointer(to=self.object()[key]).unsafe_origin_cast[
-            origin_of(self)
-        ]()[]
+        # Integers compare by value across the signed/unsigned cases.
+        match self:
+            case .int(a):
+                match other:
+                    case .int(b):
+                        return a == b
+                    case .uint(b):
+                        return a >= 0 and UInt64(a) == b
+                    case _:
+                        return False
+            case .uint(a):
+                match other:
+                    case .uint(b):
+                        return a == b
+                    case .int(b):
+                        return b >= 0 and UInt64(b) == a
+                    case _:
+                        return False
+            case .float(a):
+                match other:
+                    case .float(b):
+                        return a == b
+                    case _:
+                        return False
+            case .string(ref a):
+                match other:
+                    case .string(ref b):
+                        return a == b
+                    case _:
+                        return False
+            case .bool(a):
+                match other:
+                    case .bool(b):
+                        return a == b
+                    case _:
+                        return False
+            case .object(ref a):
+                match other:
+                    case .object(ref b):
+                        return a == b
+                    case _:
+                        return False
+            case .array(ref a):
+                match other:
+                    case .array(ref b):
+                        return a == b
+                    case _:
+                        return False
+            case .null():
+                return other.is_null()
 
     @always_inline
     def __ne__(self, other: Self) -> Bool:
         return not self == other
 
-    def __bool__(self) -> Bool:
-        if self.isa[Int64]():
-            return Bool(self.int())
-        elif self.isa[UInt64]():
-            return Bool(self.uint())
-        elif self.isa[Float64]():
-            return Bool(self.float())
-        elif self.isa[String]():
-            return Bool(self.string())
-        elif self.isa[Bool]():
-            return self.bool()
-        elif self.isa[Null]():
-            return False
-        elif self.isa[Object]():
-            return Bool(self.object())
-        elif self.isa[Array]():
-            return Bool(self.array())
-        abort("Unreachable: __bool__")
+    def __len__(self) -> Int:
+        match self:
+            case .array(ref arr):
+                return len(arr)
+            case .object(ref obj):
+                return len(obj)
+            case .string(ref s):
+                return s.byte_length()
+            case _:
+                return -1
 
-    @always_inline
-    def isa[T: Copyable](self) -> Bool:
-        constrain_json_type[T]()
-        return self._data.isa[T]()
+    def __contains__(self, v: Value) raises -> Bool:
+        match self:
+            case .array(ref arr):
+                return v in arr
+            case .object(ref obj):
+                match v:
+                    case .string(ref key):
+                        return key in obj
+                    case _:
+                        raise Error("expected string key")
+            case _:
+                raise Error("expected an array or object")
+
+    def __getitem__(ref self, ind: Some[Indexer]) raises -> ref[self] Value:
+        match self:
+            case .array(ref arr):
+                return Pointer(to=arr[ind]).unsafe_origin_cast[
+                    origin_of(self)
+                ]()[]
+            case _:
+                raise Error("Expected numerical index for array")
+
+    def __getitem__(ref self, key: String) raises -> ref[self] Value:
+        match self:
+            case .object(ref obj):
+                return Pointer(to=obj[key]).unsafe_origin_cast[
+                    origin_of(self)
+                ]()[]
+            case _:
+                raise Error("Expected string key for object")
+
+    def __bool__(self) -> Bool:
+        match self:
+            case .int(i):
+                return Bool(i)
+            case .uint(u):
+                return Bool(u)
+            case .float(f):
+                return Bool(f)
+            case .string(ref s):
+                return Bool(s)
+            case .bool(b):
+                return b
+            case .object(ref obj):
+                return Bool(obj)
+            case .array(ref arr):
+                return Bool(arr)
+            case .null():
+                return False
 
     @always_inline
     def is_int(self) -> Bool:
-        return self.isa[Int64]()
+        match self:
+            case .int(_):
+                return True
+            case _:
+                return False
 
     @always_inline
     def is_uint(self) -> Bool:
-        return self.isa[UInt64]()
-
-    @always_inline
-    def is_string(self) -> Bool:
-        return self.isa[String]()
-
-    @always_inline
-    def is_bool(self) -> Bool:
-        return self.isa[Bool]()
+        match self:
+            case .uint(_):
+                return True
+            case _:
+                return False
 
     @always_inline
     def is_float(self) -> Bool:
-        return self.isa[Float64]()
+        match self:
+            case .float(_):
+                return True
+            case _:
+                return False
+
+    @always_inline
+    def is_string(self) -> Bool:
+        match self:
+            case .string(_):
+                return True
+            case _:
+                return False
+
+    @always_inline
+    def is_bool(self) -> Bool:
+        match self:
+            case .bool(_):
+                return True
+            case _:
+                return False
 
     @always_inline
     def is_object(self) -> Bool:
-        return self.isa[Object]()
+        match self:
+            case .object(_):
+                return True
+            case _:
+                return False
 
     @always_inline
     def is_array(self) -> Bool:
-        return self.isa[Array]()
+        match self:
+            case .array(_):
+                return True
+            case _:
+                return False
 
     @always_inline
     def is_null(self) -> Bool:
-        return self.isa[Null]()
-
-    @always_inline
-    def get[T: Copyable](ref self) -> ref[self._data] T:
-        constrain_json_type[T]()
-        # `unsafe_get` borrows from the variant's internal storage field;
-        # widen it back to the whole `_data` for callers.
-        return Pointer(to=self._data.unsafe_get[T]()).unsafe_origin_cast[
-            origin_of(self._data)
-        ]()[]
-
-    @always_inline
-    def int(self) -> Int64:
-        if self.is_int():
-            return self.get[Int64]()
-        else:
-            return Int64(self.get[UInt64]())
-
-    @always_inline
-    def uint(self) -> UInt64:
-        if self.is_uint():
-            return self.get[UInt64]()
-        else:
-            return UInt64(self.get[Int64]())
-
-    @always_inline
-    def null(self) -> Null:
-        return Null()
-
-    @always_inline
-    def string(ref self) -> ref[self._data] String:
-        return self.get[String]()
-
-    @always_inline
-    def float(self) -> Float64:
-        return self.get[Float64]()
-
-    @always_inline
-    def bool(self) -> Bool:
-        return self.get[Bool]()
-
-    @always_inline
-    def object(ref self) -> ref[self._data] Object:
-        return self.get[Object]()
-
-    @always_inline
-    def array(ref self) -> ref[self._data] Array:
-        return self.get[Array]()
+        match self:
+            case .null():
+                return True
+            case _:
+                return False
 
     def write_to(self, mut writer: Some[Writer]):
-        if self.is_int():
-            writer.write(self.int())
-        elif self.is_uint():
-            writer.write(self.uint())
-        elif self.is_float():
-            write_float(self.float(), writer)
-        elif self.is_string():
-            write_escaped_string(self.string(), writer)
-        elif self.is_bool():
-            writer.write("true") if self.bool() else writer.write("false")
-        elif self.is_null():
-            writer.write("null")
-        elif self.is_object():
-            writer.write(self.object())
-        elif self.is_array():
-            writer.write(self.array())
-        else:
-            abort("Unreachable: write_to")
+        match self:
+            case .int(i):
+                writer.write(i)
+            case .uint(u):
+                writer.write(u)
+            case .float(f):
+                write_float(f, writer)
+            case .string(ref s):
+                write_escaped_string(s, writer)
+            case .bool(b):
+                writer.write("true") if b else writer.write("false")
+            case .object(ref obj):
+                writer.write(obj)
+            case .array(ref arr):
+                writer.write(arr)
+            case .null():
+                writer.write("null")
 
     def write_repr_to(self, mut writer: Some[Writer]):
-        if self.is_int():
-            self.int().write_repr_to(writer)
-        elif self.is_uint():
-            self.uint().write_repr_to(writer)
-        elif self.is_float():
-            self.float().write_repr_to(writer)
-        elif self.is_string():
-            self.string().write_repr_to(writer)
-        elif self.is_bool():
-            self.bool().write_repr_to(writer)
-        elif self.is_null():
-            self.null().write_repr_to(writer)
-        elif self.is_object():
-            self.object().write_repr_to(writer)
-        elif self.is_array():
-            self.array().write_repr_to(writer)
-        else:
-            abort("Unreachable: write_repr_to")
+        match self:
+            case .int(i):
+                i.write_repr_to(writer)
+            case .uint(u):
+                u.write_repr_to(writer)
+            case .float(f):
+                f.write_repr_to(writer)
+            case .string(ref s):
+                s.write_repr_to(writer)
+            case .bool(b):
+                b.write_repr_to(writer)
+            case .object(ref obj):
+                obj.write_repr_to(writer)
+            case .array(ref arr):
+                arr.write_repr_to(writer)
+            case .null():
+                Null().write_repr_to(writer)
 
     def serialize(self, mut s: Some[Serializer]) raises SerializationError:
-        if self.is_int():
-            s.serialize_number(self.int())
-        elif self.is_uint():
-            s.serialize_number(self.uint())
-        elif self.is_float():
-            s.serialize_number(self.float())
-        elif self.is_string():
-            s.serialize_string(self.string())
-        elif self.is_bool():
-            s.serialize_bool(self.bool())
-        elif self.is_null():
-            s.serialize_none()
-        elif self.is_object():
-            # One source of truth: `Object.serialize` already knows how to
-            # drive `begin_map`/`serialize_key`/`serialize_value`/`end` —
-            # don't duplicate that loop here.
-            self.object().serialize(s)
-        elif self.is_array():
-            self.array().serialize(s)
-        else:
-            abort("Unreachable: Value.serialize")
+        match self:
+            case .int(i):
+                s.serialize_number(i)
+            case .uint(u):
+                s.serialize_number(u)
+            case .float(f):
+                s.serialize_number(f)
+            case .string(ref str):
+                s.serialize_string(str)
+            case .bool(b):
+                s.serialize_bool(b)
+            case .object(ref obj):
+                # One source of truth: `Object.serialize` already knows how
+                # to drive `begin_map`/`serialize_key`/`serialize_value`/
+                # `end` -- don't duplicate that loop here.
+                obj.serialize(s)
+            case .array(ref arr):
+                arr.serialize(s)
+            case .null():
+                s.serialize_none()
 
     # A self-describing format (the only kind EmberJson's `_serde` layer
     # ships) can hand back a `Value` for any wire shape without a type hint,
@@ -486,24 +514,23 @@ struct Value(JsonValue, Sized):
     comptime ConversionToPythonErrorType = Error
 
     def to_python_object(self) raises -> PythonObject:
-        if self.is_int():
-            return PythonObject(self.int())
-        elif self.is_uint():
-            return PythonObject(self.uint())
-        elif self.is_float():
-            return PythonObject(self.float())
-        elif self.is_string():
-            return PythonObject(self.string())
-        elif self.is_bool():
-            return PythonObject(self.bool())
-        elif self.is_null():
-            return PythonObject()
-        elif self.is_object():
-            return self.object().to_python_object()
-        elif self.is_array():
-            return self.array().to_python_object()
-        else:
-            abort("Unreachable: to_python_object")
+        match self:
+            case .int(i):
+                return PythonObject(i)
+            case .uint(u):
+                return PythonObject(u)
+            case .float(f):
+                return PythonObject(f)
+            case .string(ref s):
+                return PythonObject(s)
+            case .bool(b):
+                return PythonObject(b)
+            case .object(ref obj):
+                return obj.to_python_object()
+            case .array(ref arr):
+                return arr.to_python_object()
+            case .null():
+                return PythonObject()
 
     def get(ref self, path: PointerIndex) raises -> ref[self] Value:
         return resolve_pointer(self, path)
@@ -515,12 +542,13 @@ struct Value(JsonValue, Sized):
             comptime assert Bool(index), "Failed to parse path: " + name
             return self.get(materialize[index.value()]())
         else:
-            if self.is_object():
-                return Pointer(to=self.object()[name]).unsafe_origin_cast[
-                    origin_of(self)
-                ]()[]
-            else:
-                raise Error("Cannot use getattr on JSON Array")
+            match self:
+                case .object(ref obj):
+                    return Pointer(to=obj[name]).unsafe_origin_cast[
+                        origin_of(self)
+                    ]()[]
+                case _:
+                    raise Error("Cannot use getattr on a non-object Value")
 
     def __setattr__(
         mut self, var nameLit: StringLiteral, var value: Value
@@ -531,21 +559,24 @@ struct Value(JsonValue, Sized):
             comptime assert Bool(index), "Failed to parse path: " + name
             self.get(materialize[index.value()]()) = value^
         else:
-            if self.is_object():
-                self.object()[name] = value^
-            else:
-                raise Error("Cannot use setattr on JSON Array")
+            match self:
+                case .object(ref obj):
+                    obj[name] = value^
+                case _:
+                    raise Error("Cannot use setattr on a non-object Value")
 
     @always_inline
     def __setitem__(mut self, var key: String, var value: Value) raises:
-        if self.is_object():
-            self.object()[key] = value^
-        else:
-            raise Error("Value is not an object")
+        match self:
+            case .object(ref obj):
+                obj[key] = value^
+            case _:
+                raise Error("Value is not an object")
 
     @always_inline
     def __setitem__(mut self, idx: Int, var value: Value) raises:
-        if self.is_array():
-            self.array()[idx] = value^
-        else:
-            raise Error("Value is not an Array")
+        match self:
+            case .array(ref arr):
+                arr[idx] = value^
+            case _:
+                raise Error("Value is not an Array")

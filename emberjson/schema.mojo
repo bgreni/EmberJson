@@ -17,65 +17,71 @@ from emberjson import Value, from_json
 
 def coerce_int(v: Value) raises -> Int64:
     """Coerces an integer, float or numeric string to `Int64`."""
-    if v.is_int():
-        return v.int()
-    elif v.is_uint():
-        if v.uint() <= UInt64(Int64.max):
-            return v.int()
-    elif v.is_float():
-        # 2^63 is exact in `Float64`; NaN fails both comparisons.
-        var f = v.float()
-        if f >= -9223372036854775808.0 and f < 9223372036854775808.0:
-            return Int64(f)
-    elif v.is_string():
-        return from_json[Int64](v.string())
+    match v:
+        case .int(i):
+            return i
+        case .uint(u):
+            if u <= UInt64(Int64.max):
+                return Int64(u)
+        case .float(f):
+            # 2^63 is exact in `Float64`; NaN fails both comparisons.
+            if f >= -9223372036854775808.0 and f < 9223372036854775808.0:
+                return Int64(f)
+        case .string(ref s):
+            return from_json[Int64](s)
+        case _:
+            pass
     raise Error("Value cannot be converted to an integer")
 
 
 def coerce_uint(v: Value) raises -> UInt64:
     """Coerces a non-negative number or numeric string to `UInt64`."""
-    if v.is_uint():
-        return v.uint()
-    elif v.is_int():
-        if v.int() >= 0:
-            return v.uint()
-    elif v.is_float():
-        # 2^64 is exact in `Float64`; NaN fails both comparisons.
-        var f = v.float()
-        if f >= 0.0 and f < 18446744073709551616.0:
-            return UInt64(f)
-    elif v.is_string():
-        return from_json[UInt64](v.string())
+    match v:
+        case .uint(u):
+            return u
+        case .int(i):
+            if i >= 0:
+                return UInt64(i)
+        case .float(f):
+            # 2^64 is exact in `Float64`; NaN fails both comparisons.
+            if f >= 0.0 and f < 18446744073709551616.0:
+                return UInt64(f)
+        case .string(ref s):
+            return from_json[UInt64](s)
+        case _:
+            pass
     raise Error("Value cannot be converted to an unsigned integer")
 
 
 def coerce_float(v: Value) raises -> Float64:
     """Coerces an integer, float or numeric string to `Float64`."""
-    if v.is_int():
-        return Float64(v.int())
-    elif v.is_uint():
-        return Float64(v.uint())
-    elif v.is_float():
-        return v.float()
-    elif v.is_string():
-        return from_json[Float64](v.string())
-    else:
-        raise Error("Value cannot be converted to a float")
+    match v:
+        case .int(i):
+            return Float64(i)
+        case .uint(u):
+            return Float64(u)
+        case .float(f):
+            return f
+        case .string(ref s):
+            return from_json[Float64](s)
+        case _:
+            raise Error("Value cannot be converted to a float")
 
 
 def coerce_string(v: Value) raises -> String:
     """Coerces a string, number, bool or null to its `String` text."""
-    if v.is_string():
-        return v.string()
-    elif v.is_int():
-        return String(v.int())
-    elif v.is_uint():
-        return String(v.uint())
-    elif v.is_float():
-        return String(v.float())
-    elif v.is_bool():
-        return String(v.bool())
-    elif v.is_null():
-        return "null"
-    else:
-        raise Error("Value cannot be converted to a string")
+    match v:
+        case .string(ref s):
+            return s
+        case .int(i):
+            return String(i)
+        case .uint(u):
+            return String(u)
+        case .float(f):
+            return String(f)
+        case .bool(b):
+            return String(b)
+        case .null():
+            return "null"
+        case _:
+            raise Error("Value cannot be converted to a string")

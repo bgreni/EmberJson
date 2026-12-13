@@ -39,7 +39,7 @@ from std.testing import (
 def test_dict_literal_dedupes_keys() raises:
     var a: Object = {"x": 1, "x": 2}
     assert_equal(len(a), 1)
-    assert_equal(a["x"].int(), 2)
+    assert_equal(a["x"], 2)
 
 
 # ---------------------------------------------------------------------------
@@ -60,13 +60,13 @@ def test_eq_with_duplicate_keys() raises:
         Value, ParseOptions(strict_mode=StrictOptions.LENIENT)
     ]('{"a":1,"b":2}')
     # Lenient parsing now collapses duplicates (last-write-wins).
-    assert_equal(len(dup.object()), 1)
-    assert_equal(dup.object()["a"].int(), 2)
-    assert_equal(len(unique.object()), 2)
+    assert_equal(len(dup), 1)
+    assert_equal(dup["a"], 2)
+    assert_equal(len(unique), 2)
     # Different lengths can never compare equal — and even if both sides had
     # the same keys, `__eq__` now respects the unique-keys invariant.
-    assert_false(dup.object() == unique.object())
-    assert_true(dup.object() != unique.object())
+    assert_false(dup == unique)
+    assert_true(dup != unique)
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +90,8 @@ def test_jsonl_blank_line_does_not_truncate() raises:
         seen.append(line.copy())
 
     assert_equal(len(seen), 2)
-    assert_equal(seen[0].object()["a"].int(), 1)
-    assert_equal(seen[1].object()["a"].int(), 2)
+    assert_equal(seen[0]["a"], 1)
+    assert_equal(seen[1]["a"], 2)
 
 
 # ---------------------------------------------------------------------------

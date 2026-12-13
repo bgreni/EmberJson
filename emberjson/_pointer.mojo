@@ -134,27 +134,29 @@ def _resolve_ref(
     if idx >= len(tokens):
         return val
 
-    if val.is_object():
-        var ptr = Pointer[Object](to=val.object()).unsafe_origin_cast[
-            origin_of(val)
-        ]()
-        return _resolve_ref(ptr[], tokens, idx)
-    elif val.is_array():
-        var ptr = Pointer[Array](to=val.array()).unsafe_origin_cast[
-            origin_of(val)
-        ]()
-        return _resolve_ref(ptr[], tokens, idx)
+    match val:
+        case .object(ref obj):
+            var ptr = Pointer[Object](to=obj).unsafe_origin_cast[
+                origin_of(val)
+            ]()
+            return _resolve_ref(ptr[], tokens, idx)
+        case .array(ref arr):
+            var ptr = Pointer[Array](to=arr).unsafe_origin_cast[
+                origin_of(val)
+            ]()
+            return _resolve_ref(ptr[], tokens, idx)
+        case _:
+            pass
+    var token = tokens[idx]
+    if token.isa[String]():
+        raise Error(
+            "Primitive value cannot be traversed with key: " + token[String]
+        )
     else:
-        var token = tokens[idx]
-        if token.isa[String]():
-            raise Error(
-                "Primitive value cannot be traversed with key: " + token[String]
-            )
-        else:
-            raise Error(
-                "Primitive value cannot be traversed with index: "
-                + String(token[Int])
-            )
+        raise Error(
+            "Primitive value cannot be traversed with index: "
+            + String(token[Int])
+        )
 
 
 def _resolve_ref(

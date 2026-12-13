@@ -94,7 +94,7 @@ never visiting their contents. Sparse queries run 2-5x faster than even
 from emberjson import parse_pointer
 
 var name = parse_pointer(big_doc, "/statuses/99/user/screen_name")
-print(name.string())
+print(name)
 ```
 
 The trade-off: the target (and everything actually traversed) is fully
@@ -179,14 +179,31 @@ var json = from_json[Value]('{"key": 123}')
 print(json.is_object()) # prints True
 
 # dict style access
-print(json.object()["key"].int()) # prints 123
+print(json["key"]) # prints 123
+
+# `Value` is a union: `match` on its case to read the payload
+match json["key"]:
+    case .int(i):
+        print(i + 1) # prints 124
+    case .float(f):
+        print(f)
+    case _:
+        pass
 
 # array
-var value = from_json[Value]('[123, 4.5, "string", true, null]')
-ref array = value.array()
+var array = from_json[Value]('[123, 4.5, "string", true, null]')
 
 # array style access
-print(array[3].bool()) # prints True
+print(array[3]) # prints true
+
+# a `ref` binding gives in-place access to the payload
+ref item = array[2]
+match item:
+    case .string(ref s):
+        s += "!"
+    case _:
+        pass
+print(array[2]) # prints "string!"
 
 # equality checks
 print(array[4] == Null()) # prints True
@@ -718,10 +735,10 @@ from emberjson import from_json, Value
 var j = from_json[Value]('{"foo": ["bar", "baz"]}')
 
 # Access nested values
-print(j.get("/foo/1").string())  # prints baz
+print(j.get("/foo/1"))  # prints "baz"
 
 # Syntactic sugar via backticks
-print(j.`/foo/1`.string())
+print(j.`/foo/1`)
 
 # Modify values
 j.get("/foo/1") = "modified"
@@ -730,8 +747,8 @@ j.`/foo/1` = "modified"
 
 # RFC 6901 Escaping (~1 for /, ~0 for ~) covers special characters
 var j2 = from_json[Value]('{"a/b": 1, "m~n": 2}')
-print(j2.get("/a~1b").int()) # prints 1
-print(j2.get("/m~0n").int()) # prints 2
+print(j2.get("/a~1b")) # prints 1
+print(j2.get("/m~0n")) # prints 2
 ```
 
 #### Syntactic Sugar
@@ -743,11 +760,11 @@ You can also use Python-style dot access for object keys, or backtick-identifier
 print(j.foo)  # Equivalent to j.get("/foo")
 
 # Backtick syntax for full pointer paths
-print(j.`/foo/1`.string())  # Equivalent to j.get("/foo/1")
+print(j.`/foo/1`)  # Equivalent to j.get("/foo/1")
 
 # In-place modification via backticks
 j.`/foo/1` = "updated"
-print(j.`/foo/1`.string())  # prints "updated"
+print(j.`/foo/1`)  # prints "updated"
 
 # Chained access for nest objects
 j = {"foo": {"bar": [1, 2, 3]}}

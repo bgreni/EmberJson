@@ -114,10 +114,10 @@ def test_deserialize() raises:
     assert_equal(foo.set, {1, 2, 3})
     assert_equal(foo.ap[], 42)
     assert_equal(foo.op[], 42)
-    assert_equal(foo.v["variant"].string(), "test")
-    assert_equal(foo.obj["key"].int(), 123)
-    assert_equal(foo.arr[0].int(), 1)
-    assert_equal(foo.arr[2].string(), "three")
+    assert_equal(foo.v["variant"], "test")
+    assert_equal(foo.obj["key"], 123)
+    assert_equal(foo.arr[0], 1)
+    assert_equal(foo.arr[2], "three")
     assert_false(foo.n)
 
 
@@ -190,10 +190,10 @@ def test_ctime_deserialize() raises:
     assert_equal(foo.set, {1, 2, 3})
     assert_equal(foo.ap[], 42)
     assert_equal(foo.op[], 42)
-    assert_equal(foo.v["variant"].string(), "test")
-    assert_equal(foo.obj["key"].int(), 123)
-    assert_equal(foo.arr[0].int(), 1)
-    assert_equal(foo.arr[2].string(), "three")
+    assert_equal(foo.v["variant"], "test")
+    assert_equal(foo.obj["key"], 123)
+    assert_equal(foo.arr[0], 1)
+    assert_equal(foo.arr[2], "three")
     assert_false(foo.n)
 
 
@@ -239,7 +239,7 @@ def test_unexpected_keys() raises:
     assert_equal(foo.o2.value(), 1234)
     assert_equal(foo.li, [1, 2, 3])
     assert_equal(foo.set, {1, 2, 3})
-    assert_equal(foo.arr[2].string(), "three")
+    assert_equal(foo.arr[2], "three")
 
 
 def _deserialize_with_extras() raises -> Foo[23, 234.23]:

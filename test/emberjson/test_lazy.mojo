@@ -103,23 +103,23 @@ def test_lazy_value() raises:
     # Test capturing a string
     var string_val = '"hello world"'
     var l_string = from_json[LazyValue[origin_of(string_val)]](string_val)
-    assert_equal(l_string.get().string(), "hello world")
+    assert_equal(l_string.get(), "hello world")
 
     # Test capturing an object
     var object_val = '{"key": [1, 2, 3]}'
     var l_object = from_json[LazyValue[origin_of(object_val)]](object_val)
     assert_true(l_object.get().is_object())
-    assert_equal(l_object.get().object()["key"].array()[0].int(), 1)
+    assert_equal(l_object.get()["key"][0], 1)
 
     # Test capturing an integer
     var int_val = "12345"
     var l_int = from_json[LazyValue[origin_of(int_val)]](int_val)
-    assert_equal(l_int.get().int(), 12345)
+    assert_equal(l_int.get(), 12345)
 
     # Test capturing a boolean
     var bool_val = "true"
     var l_bool = from_json[LazyValue[origin_of(bool_val)]](bool_val)
-    assert_true(l_bool.get().bool())
+    assert_equal(l_bool.get(), True)
 
 
 def test_lazy_init_from_bytes() raises:

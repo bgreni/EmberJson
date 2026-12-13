@@ -26,23 +26,24 @@ def test_compile_time() raises:
     comptime j = try_from_json[Value](data)
     assert_true(materialize[j]())
 
-    ref arr = materialize[j.value()]().object()["key"].array()
-    assert_equal(arr[0].float(), 1.234)
-    assert_equal(arr[1].float(), 352.329384920)
-    assert_equal(arr[2].uint(), 123412512)
-    assert_equal(arr[3].int(), -12234)
-    assert_equal(arr[4].bool(), True)
-    assert_equal(arr[5].bool(), False)
+    var root = materialize[j.value()]()
+    ref arr = root["key"]
+    assert_equal(arr[0], 1.234)
+    assert_equal(arr[1], 352.329384920)
+    assert_equal(arr[2], 123412512)
+    assert_equal(arr[3], -12234)
+    assert_equal(arr[4], True)
+    assert_equal(arr[5], False)
     assert_true(arr[6].is_null())
-    assert_equal(arr[7].string(), "shortstr")
+    assert_equal(arr[7], "shortstr")
     assert_equal(
-        arr[8].string(),
+        arr[8],
         (
             "longer string that would trigger simd code usually but can't be"
             " invoked at ctime"
         ),
     )
-    assert_equal(arr[9].string(), "string that has unicode in it: ü")
+    assert_equal(arr[9], "string that has unicode in it: ü")
 
 
 def test_unicode_parsing() raises:
@@ -209,7 +210,7 @@ def test_lone_surrogate_error() raises:
 
     # Valid surrogate pair (should pass)
     var j = from_json[Value]('"\\uD83D\\uDD25"')  # Pair for 🔥
-    assert_equal(j.string(), "🔥")
+    assert_equal(j, "🔥")
 
 
 def test_utf8_validated_clears_only_that_flag() raises:
@@ -233,16 +234,16 @@ comptime _IGNORE_UNICODE = ParseOptions(ignore_unicode=True)
 
 def test_ignore_unicode_keeps_well_formed_escapes_raw() raises:
     var v = from_json[Value, _IGNORE_UNICODE]('{"k":"\\u0041"}')
-    assert_equal(v.object()["k"].string().byte_length(), 6)
+    assert_equal(len(v["k"]), 6)
     var pair = from_json[Value, _IGNORE_UNICODE]('{"k":"\\uD83D\\uDE00"}')
-    assert_equal(pair.object()["k"].string().byte_length(), 12)
+    assert_equal(len(pair["k"]), 12)
 
 
 def test_ignore_unicode_does_not_validate_escapes() raises:
     # Documented contract: the flag is a trusted-input speed knob. Malformed
     # escapes are stored raw, never decoded, never rejected.
     var v = from_json[Value, _IGNORE_UNICODE]('{"k":"\\u12G4"}')
-    assert_equal(v.object()["k"].string().byte_length(), 6)
+    assert_equal(len(v["k"]), 6)
     var d = from_json[Document, _IGNORE_UNICODE]('{"k":"\\uD800"}')
     _ = d
 
@@ -255,9 +256,9 @@ def test_out_of_range_integers_fall_back_to_float_on_every_path() raises:
         var d = from_json[Document](s)
         assert_true(d.root().is_float())
         var l = from_json[List[Float64]]("[" + s + "]")
-        assert_equal(l[0], v.float())
+        assert_equal(Value(l[0]), v)
     assert_equal(
-        from_json[Value]("18446744073709551616").float(), 1.8446744073709552e19
+        from_json[Value]("18446744073709551616"), 1.8446744073709552e19
     )
 
 
@@ -272,7 +273,7 @@ def test_float_overflow_raises_and_underflow_rounds_to_zero_everywhere() raises:
             _ = from_json[Document](s)
         with assert_raises():
             _ = from_json[List[Float64]]("[" + s + "]")
-    assert_equal(from_json[Value]("1e-400").float(), 0.0)
+    assert_equal(from_json[Value]("1e-400"), 0.0)
     assert_equal(from_json[List[Float64]]("[1e-400]")[0], 0.0)
 
 
@@ -288,7 +289,7 @@ def test_int64_min_stays_signed_on_every_path() raises:
     var s = String("-9223372036854775808")
     var v = from_json[Value](s)
     assert_true(v.is_int())
-    assert_equal(v.int(), Int64.min)
+    assert_equal(v, Int64.min)
     var d = from_json[Document](s)
     assert_true(d.root().is_int())
     assert_equal(d.root().int(), Int64.min)

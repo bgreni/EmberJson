@@ -53,7 +53,7 @@ def test_patch_remove() raises:
     patch_ops.append(Value(op^))
 
     patch(doc, patch_ops)
-    assert_equal(len(doc.object().keys()), 0)
+    assert_equal(len(doc), 0)
 
 
 def test_patch_replace() raises:

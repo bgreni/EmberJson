@@ -175,7 +175,7 @@ def test_try_parse_returns_none_on_invalid_utf8() raises:
 def test_try_parse_returns_value_on_valid_json() raises:
     var result = try_from_json[Value]('{"a":1}')
     assert_true(Bool(result))
-    assert_equal(result.value()["a"].int(), 1)
+    assert_equal(result.value()["a"], 1)
 
 
 # ===============================================
@@ -347,16 +347,16 @@ def test_deserialize_decodes_unicode_escapes_by_default() raises:
     # The control for the next test: without an options channel the two
     # would be indistinguishable.
     var v = from_json[Value]('{"a": "\\u0041"}')
-    assert_equal(v["a"].string(), "A")
-    assert_equal(v["a"].string().byte_length(), 1)
+    assert_equal(v["a"], "A")
+    assert_equal(len(v["a"]), 1)
 
 
 def test_deserialize_ignore_unicode_option_reaches_the_parser() raises:
     comptime opts = ParseOptions(ignore_unicode=True)
     var v = from_json[Value, opts]('{"a": "\\u0041"}')
     # Undecoded: the six raw bytes of the escape, not the one byte "A".
-    assert_equal(v["a"].string(), "\\u0041")
-    assert_equal(v["a"].string().byte_length(), 6)
+    assert_equal(v["a"], "\\u0041")
+    assert_equal(len(v["a"]), 6)
 
 
 def test_deserialize_strict_mode_option_reaches_the_parser() raises:
@@ -365,9 +365,9 @@ def test_deserialize_strict_mode_option_reaches_the_parser() raises:
 
     comptime lenient = ParseOptions(strict_mode=StrictOptions.LENIENT)
     var v = from_json[Value, lenient]("[1,2,]")
-    assert_equal(len(v.array()), 2)
-    assert_equal(v[0].int(), 1)
-    assert_equal(v[1].int(), 2)
+    assert_equal(len(v), 2)
+    assert_equal(v[0], 1)
+    assert_equal(v[1], 2)
 
 
 def test_deserialize_validate_utf8_option_can_be_turned_off() raises:
@@ -411,7 +411,7 @@ def test_parse_accepts_invalid_utf8_when_validation_is_off() raises:
     # parser stumbling over the bytes on its own.
     comptime unchecked = ParseOptions(validate_utf8=False)
     var v = from_json[Value, unchecked](_invalid_utf8_doc())
-    assert_equal(v["x"].int(), 1)
+    assert_equal(v["x"], 1)
 
 
 def test_the_private_format_layer_does_not_validate_utf8() raises:
@@ -434,7 +434,7 @@ def test_valid_multibyte_input_passes_every_public_entry_point() raises:
     var w = from_json[Wrapper](good)
     assert_equal(w.label, "héllo \U0001f525")
     assert_equal(w.inner.x, 1)
-    assert_equal(from_json[Value](good)["label"].string(), "héllo \U0001f525")
+    assert_equal(from_json[Value](good)["label"], "héllo \U0001f525")
 
 
 # ===============================================

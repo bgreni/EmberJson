@@ -22,12 +22,12 @@ def test_object() raises:
     var s = '{"thing":123}'
     var ob = Object(parse_string=s)
     assert_true("thing" in ob)
-    assert_equal(ob["thing"].int(), 123)
+    assert_equal(ob["thing"], 123)
     assert_equal(String(ob), s)
 
     ob["thing"] = "hello"
     assert_true("thing" in ob)
-    assert_equal(ob["thing"].string(), "hello")
+    assert_equal(ob["thing"], "hello")
 
 
 def test_to_from_dict() raises:
@@ -35,25 +35,25 @@ def test_to_from_dict() raises:
     d["key"] = False
 
     var o = Object(d^)
-    assert_equal(o["key"].bool(), False)
+    assert_equal(o["key"], False)
 
     d = o.to_dict()
-    assert_equal(d["key"].bool(), False)
+    assert_equal(d["key"], False)
 
 
 def test_object_spaces() raises:
     var s = '{ "Key" : "some value" }'
     var ob = Object(parse_string=s)
     assert_true("Key" in ob)
-    assert_equal(ob["Key"].string(), "some value")
+    assert_equal(ob["Key"], "some value")
 
 
 def test_nested_object() raises:
     var s = '{"nested": { "foo": null } }'
     var ob = Object(parse_string=s)
     assert_true("nested" in ob)
-    assert_true(ob["nested"].isa[Object]())
-    assert_true(ob["nested"].object()["foo"].isa[Null]())
+    assert_true(ob["nested"].is_object())
+    assert_true(ob["nested"]["foo"].is_null())
 
     with assert_raises():
         _ = ob["DOES NOT EXIST"].copy()
@@ -63,10 +63,10 @@ def test_arr_in_object() raises:
     var s = '{"arr": [null, 2, "foo"]}'
     var ob = Object(parse_string=s)
     assert_true("arr" in ob)
-    assert_true(ob["arr"].isa[Array]())
-    assert_equal(ob["arr"].array()[0].null(), Null())
-    assert_equal(ob["arr"].array()[1].int(), 2)
-    assert_equal(ob["arr"].array()[2].string(), "foo")
+    assert_true(ob["arr"].is_array())
+    assert_equal(ob["arr"][0], Null())
+    assert_equal(ob["arr"][1], 2)
+    assert_equal(ob["arr"][2], "foo")
 
 
 def test_multiple_keys() raises:
@@ -74,8 +74,8 @@ def test_multiple_keys() raises:
     var ob = Object(parse_string=s)
     assert_true("k1" in ob)
     assert_true("k2" in ob)
-    assert_equal(ob["k1"].int(), 123)
-    assert_equal(ob["k2"].int(), 456)
+    assert_equal(ob["k1"], 123)
+    assert_equal(ob["k2"], 456)
     assert_equal(String(ob), '{"k1":123,"k2":456}')
 
 
@@ -164,8 +164,8 @@ def test_parse_simple_object() raises:
     var s = '{"key": 123}'
     var json = from_json[Value](s)
     assert_true(json.is_object())
-    assert_equal(json.object()["key"].int(), 123)
-    assert_equal(json.object()["key"].int(), 123)
+    assert_equal(json["key"], 123)
+    assert_equal(json["key"], 123)
 
     assert_equal(String(json), '{"key":123}')
 
@@ -174,9 +174,9 @@ def test_parse_simple_object() raises:
 
 def test_setter_object_generic() raises:
     var ob: Value = Object()
-    ob.object()["key"] = "foo"
+    ob["key"] = "foo"
     assert_true("key" in ob)
-    assert_equal(ob.object()["key"], "foo")
+    assert_equal(ob["key"], "foo")
 
 
 def test_repr_empty() raises:
@@ -209,7 +209,7 @@ def test_repr_nested() raises:
 def test_nested_access_generic() raises:
     var nested: Value = {"key": [True, None, {"inner2": False}]}
 
-    assert_equal(nested["key"][2]["inner2"].bool(), False)
+    assert_equal(nested["key"][2]["inner2"], False)
 
 
 def test_index_threshold_crossing() raises:
@@ -225,7 +225,7 @@ def test_index_threshold_crossing() raises:
         assert_equal(key, "key" + String(i))
         i += 1
     for j in range(40):
-        assert_equal(ob["key" + String(j)].int(), Int64(j))
+        assert_equal(ob["key" + String(j)], Int64(j))
     assert_true("key39" in ob)
     assert_true("missing" not in ob)
     with assert_raises():
@@ -241,7 +241,7 @@ def test_index_upsert_after_threshold() raises:
     ob["key3"] = "replaced"
 
     assert_equal(len(ob), 20)
-    assert_equal(ob["key3"].string(), "replaced")
+    assert_equal(ob["key3"], "replaced")
     var keys = List[String]()
     for key in ob.keys():
         keys.append(key)
@@ -258,15 +258,15 @@ def test_index_pop() raises:
     ob.pop("key5")
     assert_equal(len(ob), 19)
     assert_true("key5" not in ob)
-    assert_equal(ob["key19"].int(), 19)
+    assert_equal(ob["key19"], 19)
     with assert_raises():
         ob.pop("key5")
 
     for i in range(20, 40):
         ob["key" + String(i)] = i
     assert_equal(len(ob), 39)
-    assert_equal(ob["key0"].int(), 0)
-    assert_equal(ob["key39"].int(), 39)
+    assert_equal(ob["key0"], 0)
+    assert_equal(ob["key39"], 39)
     assert_true("key5" not in ob)
 
 
@@ -285,13 +285,17 @@ def test_index_duplicate_detection_across_threshold() raises:
     var json = from_json[
         Value, ParseOptions(strict_mode=StrictOptions.LENIENT)
     ](dup_late)
-    assert_equal(len(json.object()), 20)
-    assert_equal(json.object()["key0"].int(), 99)
+    assert_equal(len(json), 20)
+    assert_equal(json["key0"], 99)
     # last-write-wins keeps the first occurrence's position
     var first_key = String("")
-    for key in json.object().keys():
-        first_key = key
-        break
+    match json:
+        case .object(ref obj):
+            for key in obj.keys():
+                first_key = key
+                break
+        case _:
+            raise Error("expected an object")
     assert_equal(first_key, "key0")
 
 

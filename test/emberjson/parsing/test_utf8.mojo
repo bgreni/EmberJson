@@ -140,10 +140,10 @@ def test_utf8_validation_default_on() raises:
 
     # Valid multibyte content passes by default.
     var good = String('{"a": "héllo 🔥"}')
-    assert_equal(from_json[Value](good)["a"].string(), "héllo 🔥")
+    assert_equal(from_json[Value](good)["a"], "héllo 🔥")
     var d = from_json[Document](good)
     assert_equal(d.root()["a"].string(), "héllo 🔥")
-    assert_equal(parse_pointer(good, "/a").string(), "héllo 🔥")
+    assert_equal(parse_pointer(good, "/a"), "héllo 🔥")
 
 
 def test_satsub_exhaustive() raises:

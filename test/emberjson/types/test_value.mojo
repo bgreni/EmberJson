@@ -12,23 +12,31 @@ from std.testing import (
 )
 
 
+def _float(v: Value) raises -> Float64:
+    match v:
+        case .float(f):
+            return f
+        case _:
+            raise Error("expected a float, got: ", v)
+
+
 def test_nested_access() raises:
     var nested: Value = {"key": [True, None, {"inner2": False}]}
 
-    assert_equal(nested["key"][2]["inner2"].bool(), False)
+    assert_equal(nested["key"][2]["inner2"], False)
 
 
 def test_bool() raises:
     var s: String = "false"
     var v = Value(parse_string=s)
     assert_true(v.is_bool())
-    assert_equal(v.bool(), False)
+    assert_equal(v, False)
     assert_equal(String(v), s)
 
     s = "true"
     v = Value(parse_string=s)
     assert_true(v.is_bool())
-    assert_equal(v.bool(), True)
+    assert_equal(v, True)
     assert_equal(String(v), s)
 
 
@@ -36,19 +44,19 @@ def test_string() raises:
     var s: String = '"Some String"'
     var v = Value(parse_string=s)
     assert_true(v.is_string())
-    assert_equal(v.string(), "Some String")
+    assert_equal(v, "Some String")
     assert_equal(String(v), s)
 
     s = '"Escaped"'
     v = Value(parse_string=s)
     assert_true(v.is_string())
-    assert_equal(v.string(), "Escaped")
+    assert_equal(v, "Escaped")
     assert_equal(String(v), s)
 
     # check short string
     s = '"s"'
     v = Value(parse_string=s)
-    assert_equal(v.string(), "s")
+    assert_equal(v, "s")
     assert_equal(String(v), s)
 
     with assert_raises():
@@ -71,7 +79,7 @@ def test_null() raises:
     var s: String = "null"
     var v = Value(parse_string=s)
     assert_true(v.is_null())
-    assert_equal(v.null(), Null())
+    assert_equal(v, Null())
     assert_equal(String(v), s)
 
     assert_true(Value(None).is_null())
@@ -83,8 +91,8 @@ def test_null() raises:
 def test_integer() raises:
     var v = Value(parse_string="123")
     assert_true(v.is_int())
-    assert_equal(v.int(), 123)
-    assert_equal(v.uint(), 123)
+    assert_equal(v, 123)
+    assert_equal(v, 123)
     assert_equal(String(v), "123")
     assert_true(v.is_int())
 
@@ -105,7 +113,7 @@ def test_integer_leading_plus() raises:
 def test_integer_negative() raises:
     var v = Value(parse_string="-123")
     assert_true(v.is_int())
-    assert_equal(v.int(), -123)
+    assert_equal(v, -123)
     assert_equal(String(v), "-123")
 
 
@@ -113,14 +121,14 @@ def test_signed_overflow_to_unsigned() raises:
     var n = UInt64(Int64.max) + 100
     var v = Value(parse_string=String(n))
     assert_true(v.is_uint())
-    assert_equal(v.uint(), n)
+    assert_equal(v, n)
     assert_equal(String(v), String(n))
 
 
 def test_float() raises:
     var v = Value(parse_string="43.5")
     assert_true(v.is_float())
-    assert_almost_equal(v.float(), 43.5)
+    assert_almost_equal(_float(v), 43.5)
     assert_equal(String(v), "43.5")
     assert_true(v.is_float())
 
@@ -128,29 +136,29 @@ def test_float() raises:
 def test_eight_digits_after_dot() raises:
     var v = Value(parse_string="342.12345678")
     assert_true(v.is_float())
-    assert_almost_equal(v.float(), 342.12345678)
+    assert_almost_equal(_float(v), 342.12345678)
     assert_equal(String(v), "342.12345678")
 
 
 def test_special_case_floats() raises:
     var v = Value(parse_string="2.2250738585072013e-308")
-    assert_almost_equal(v.float(), 2.2250738585072013e-308)
+    assert_almost_equal(_float(v), 2.2250738585072013e-308)
     assert_true(v.is_float())
 
     v = Value(parse_string="7.2057594037927933e+16")
     assert_true(v.is_float())
-    assert_almost_equal(v.float(), 7.2057594037927933e16)
+    assert_almost_equal(_float(v), 7.2057594037927933e16)
 
     v = Value(parse_string="1e000000000000000000001")
     assert_true(v.is_float())
-    assert_almost_equal(v.float(), 1e000000000000000000001)
+    assert_almost_equal(_float(v), 1e000000000000000000001)
 
     v = Value(
         parse_string="3.1415926535897932384626433832795028841971693993751"
     )
     assert_true(v.is_float())
     assert_almost_equal(
-        v.float(), 3.1415926535897932384626433832795028841971693993751
+        _float(v), 3.1415926535897932384626433832795028841971693993751
     )
 
     with assert_raises():
@@ -160,10 +168,10 @@ def test_special_case_floats() raises:
         )
 
     v = Value(parse_string=String(Float64.MAX_FINITE))
-    assert_equal(v.float(), Float64.MAX_FINITE)
+    assert_equal(v, Float64.MAX_FINITE)
 
     v = Value(parse_string=String(Float64.MIN_FINITE))
-    assert_equal(v.float(), Float64.MIN_FINITE)
+    assert_equal(v, Float64.MIN_FINITE)
 
 
 def test_float_leading_plus() raises:
@@ -174,19 +182,19 @@ def test_float_leading_plus() raises:
 def test_float_negative() raises:
     var v = Value(parse_string="-43.5")
     assert_true(v.is_float())
-    assert_almost_equal(v.float(), -43.5)
+    assert_almost_equal(_float(v), -43.5)
 
 
 def test_float_exponent() raises:
     var v = Value(parse_string="43.5e10")
     assert_true(v.is_float())
-    assert_almost_equal(v.float(), 43.5e10)
+    assert_almost_equal(_float(v), 43.5e10)
 
 
 def test_float_exponent_negative() raises:
     var v = Value(parse_string="-43.5e10")
     assert_true(v.is_float())
-    assert_almost_equal(v.float(), -43.5e10)
+    assert_almost_equal(_float(v), -43.5e10)
 
 
 def test_equality() raises:
@@ -209,19 +217,19 @@ def test_equality() raises:
 
 def test_implicit_conversion() raises:
     var val: Value = "a string"
-    assert_equal(val.string(), "a string")
+    assert_equal(val, "a string")
     val = 100
-    assert_equal(val.int(), 100)
+    assert_equal(val, 100)
     val = False
-    assert_false(val.bool())
+    assert_equal(val, False)
     val = 1e10
-    assert_almost_equal(val.float(), 1e10)
+    assert_almost_equal(_float(val), 1e10)
     val = Null()
-    assert_equal(val.null(), Null())
+    assert_equal(val, Null())
     val = Object()
-    assert_equal(val.object(), Object())
+    assert_equal(val, Value(Object()))
     val = Array(1, 2, 3)
-    assert_equal(val.array(), Array(1, 2, 3))
+    assert_equal(val, Value(Array(1, 2, 3)))
 
 
 def test_pretty() raises:

@@ -66,7 +66,7 @@ def test_field_order_independent() raises:
     var m = from_json[Mixed[origin_of(s)]](s)
     assert_equal(m.id, -3)
     assert_equal(m.note.get(), "n")
-    assert_equal(m.heavy.get()[0].int(), 1)
+    assert_equal(m.heavy.get()[0], 1)
 
 
 def test_escaped_field_keys_still_match() raises:

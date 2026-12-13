@@ -9,8 +9,8 @@ def test_parse() raises:
     var p = Parser(s)
     var json = p.parse()
     assert_true(json.is_object())
-    assert_equal(json.object()["key"].int(), 123)
-    assert_equal(json.object()["key"].int(), 123)
+    assert_equal(json["key"], 123)
+    assert_equal(json["key"], 123)
 
     assert_equal(String(json), '{"key":123}')
 
@@ -19,13 +19,13 @@ def test_parse() raises:
     s = "[123, 345]"
     json = from_json[Value](s)
     assert_true(json.is_array())
-    assert_equal(json.array()[0].int(), 123)
-    assert_equal(json.array()[1].int(), 345)
-    assert_equal(json.array()[0].int(), 123)
+    assert_equal(json[0], 123)
+    assert_equal(json[1], 345)
+    assert_equal(json[0], 123)
 
     assert_equal(String(json), "[123,345]")
 
-    assert_equal(len(json.array()), 2)
+    assert_equal(len(json), 2)
 
 
 def test_parse_utf16_surrogates() raises:
@@ -33,55 +33,53 @@ def test_parse_utf16_surrogates() raises:
     var p = Parser(s)
     var json = p.parse()
     assert_true(json.is_object())
-    assert_true(json.object()["key"].isa[String]())
-    assert_equal(
-        json.object()["key"].string(), "To decode U+10437 (𐐷) from UTF-16:"
-    )
+    assert_true(json["key"].is_string())
+    assert_equal(json["key"], "To decode U+10437 (𐐷) from UTF-16:")
 
     var s2: String = r'{"\uD801\uDC37": "\uD801\uDC37"}'
     var p2 = Parser(s2)
     var json2 = p2.parse()
     assert_true(json2.is_object())
-    assert_true(json2.object()["𐐷"].isa[String]())
-    assert_equal(json2.object()["𐐷"].string(), "𐐷")
+    assert_true(json2["𐐷"].is_string())
+    assert_equal(json2["𐐷"], "𐐷")
 
 
 def test_parse_escaped_strings() raises:
     # Quotes
     var s_quote = r'{"key": "foo \"bar\""}'
     var json_quote = from_json[Value](s_quote)
-    assert_equal(json_quote.object()["key"].string(), 'foo "bar"')
+    assert_equal(json_quote["key"], 'foo "bar"')
 
     # Backslash
     var s_bs = r'{"key": "foo \\ bar"}'
     var json_bs = from_json[Value](s_bs)
-    assert_equal(json_bs.object()["key"].string(), "foo \\ bar")
+    assert_equal(json_bs["key"], "foo \\ bar")
 
     # Forward slash
     var s_fs = r'{"key": "foo \/ bar"}'
     var json_fs = from_json[Value](s_fs)
-    assert_equal(json_fs.object()["key"].string(), "foo / bar")
+    assert_equal(json_fs["key"], "foo / bar")
 
     # Controls
     var s_b = r'{"key": "foo \b bar"}'
     var json_b = from_json[Value](s_b)
-    assert_equal(json_b.object()["key"].string(), "foo \b bar")
+    assert_equal(json_b["key"], "foo \b bar")
 
     var s_f = r'{"key": "foo \f bar"}'
     var json_f = from_json[Value](s_f)
-    assert_equal(json_f.object()["key"].string(), "foo \f bar")
+    assert_equal(json_f["key"], "foo \f bar")
 
     var s_n = r'{"key": "foo \n bar"}'
     var json_n = from_json[Value](s_n)
-    assert_equal(json_n.object()["key"].string(), "foo \n bar")
+    assert_equal(json_n["key"], "foo \n bar")
 
     var s_r = r'{"key": "foo \r bar"}'
     var json_r = from_json[Value](s_r)
-    assert_equal(json_r.object()["key"].string(), "foo \r bar")
+    assert_equal(json_r["key"], "foo \r bar")
 
     var s_t = r'{"key": "foo \t bar"}'
     var json_t = from_json[Value](s_t)
-    assert_equal(json_t.object()["key"].string(), "foo \t bar")
+    assert_equal(json_t["key"], "foo \t bar")
 
     # Null byte \u0000
     var s_null = r'{"key": "foo \u0000 bar"}'
@@ -90,7 +88,7 @@ def test_parse_escaped_strings() raises:
     var expected_null = String("foo ")
     expected_null.append(Codepoint(0))
     expected_null += " bar"
-    assert_equal(json_null.object()["key"].string(), expected_null)
+    assert_equal(json_null["key"], expected_null)
 
 
 def test_parse_wrong_backslash() raises:
@@ -306,22 +304,22 @@ def test_unicode_byte_lengths() raises:
     # 1 byte: A (U+0041)
     var s1 = r'{"key": "\u0041"}'
     var j1 = from_json[Value](s1)
-    assert_equal(j1.object()["key"].string(), "A")
+    assert_equal(j1["key"], "A")
 
     # 2 bytes: £ (U+00A3)
     var s2 = r'{"key": "\u00A3"}'
     var j2 = from_json[Value](s2)
-    assert_equal(j2.object()["key"].string(), "£")
+    assert_equal(j2["key"], "£")
 
     # 3 bytes: € (U+20AC)
     var s3 = r'{"key": "\u20AC"}'
     var j3 = from_json[Value](s3)
-    assert_equal(j3.object()["key"].string(), "€")
+    assert_equal(j3["key"], "€")
 
     # 4 bytes: 𝄞 (U+1D11E) - Surrogate pair \uD834\uDD1E
     var s5 = r'{"key": "\uD834\uDD1E"}'
     var j5 = from_json[Value](s5)
-    assert_equal(j5.object()["key"].string(), "𝄞")
+    assert_equal(j5["key"], "𝄞")
 
 
 def test_trailing_tokens() raises:

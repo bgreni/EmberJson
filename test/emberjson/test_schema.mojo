@@ -143,15 +143,17 @@ def test_coerce_rejects_out_of_range() raises:
 
 
 def coerce_bool_or_number(v: Value) raises -> Int:
-    if v.is_int():
-        return Int(v.int())
-    elif v.is_string():
-        return Int(v.string())
-    elif v.is_float():
-        return Int(v.float())
-    elif v.is_bool():
-        return Int(v.bool())
-    raise Error("Invalid value")
+    match v:
+        case .int(i):
+            return Int(i)
+        case .string(ref s):
+            return Int(s)
+        case .float(f):
+            return Int(f)
+        case .bool(b):
+            return Int(b)
+        case _:
+            raise Error("Invalid value")
 
 
 @fieldwise_init

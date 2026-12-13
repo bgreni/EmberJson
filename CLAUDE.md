@@ -34,13 +34,24 @@ Tests are orchestrated by `run_tests.py`, which walks `test/emberjson/` and runs
 
 ### Core Type
 
-`Value` in `emberjson/value.mojo` is a `Variant` of 8 possible JSON types:
+`Value` in `emberjson/value.mojo` is a `union` (stdlib style: `snake_case`
+cases) of the 8 possible JSON types:
 
 ```
-Value = Variant[Int64, UInt64, Float64, String, Bool, Object, Array, Null]
+union Value:
+    case int(Int64)
+    case uint(UInt64)
+    case float(Float64)
+    case string(String)
+    case bool(Bool)
+    case object(Object)
+    case array(Array)
+    case null()
 ```
 
-All JSON data is represented as this unified type.
+All JSON data is represented as this unified type. Read payloads with
+`match` (`case .string(ref s):`); there are no per-type accessors, only
+`is_*()` predicates.
 
 ### Module Layout
 

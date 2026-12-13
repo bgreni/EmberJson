@@ -353,15 +353,17 @@ def test_numbers_read_as_the_value_parser_reads_them() raises:
                 is_number = x.is_int() or x.is_uint() or x.is_float()
             assert_equal(Bool(floats), is_number, doc)
             if is_number:
-                ref x = expected.value()[0]
                 var f: Float64
-                if x.is_float():
-                    f = x.float()
-                elif x.is_int():
-                    f = Float64(x.int())
-                    is_int = True
-                else:
-                    f = Float64(x.uint())
+                match expected.value()[0]:
+                    case .float(x):
+                        f = x
+                    case .int(x):
+                        f = Float64(x)
+                        is_int = True
+                    case .uint(x):
+                        f = Float64(x)
+                    case _:
+                        raise Error("unreachable: not a number")
                 assert_true(floats.value()[0] == f, doc)
                 assert_true(floats.value()[1] == f, doc)
             var ints = Optional[List[Int64]]()
@@ -371,7 +373,7 @@ def test_numbers_read_as_the_value_parser_reads_them() raises:
                 pass
             assert_equal(Bool(ints), is_int, doc)
             if ints:
-                assert_equal(ints.value()[0], expected.value()[0].int(), doc)
+                assert_equal(Value(ints.value()[0]), expected.value()[0], doc)
 
 
 def test_string_and_grammar_cases() raises:

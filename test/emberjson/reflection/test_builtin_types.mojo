@@ -44,11 +44,11 @@ def test_builtin_reflection() raises:
 
     # Verify
     assert_true(b2.value.is_object())
-    assert_equal(b2.value.object()["key"].string(), "val")
-    assert_equal(b2.obj["key"].string(), "val")
+    assert_equal(b2.value["key"], "val")
+    assert_equal(b2.obj["key"], "val")
     assert_equal(len(b2.arr), 2)
-    assert_equal(b2.arr[0].int(), 1)
-    assert_true(b2.arr[1].bool())
+    assert_equal(b2.arr[0], 1)
+    assert_equal(b2.arr[1], True)
     assert_true(b2.null_val == Null())
 
 

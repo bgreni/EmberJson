@@ -374,8 +374,12 @@ def run_batch[
 def make_corpus(v: Value) raises -> List[String]:
     # Split a JSON array into one standalone document per element.
     var docs = List[String]()
-    for item in v.array():
-        docs.append(to_json(item))
+    match v:
+        case .array(ref arr):
+            for item in arr:
+                docs.append(to_json(item))
+        case _:
+            raise Error("expected a JSON array")
     return docs^
 
 

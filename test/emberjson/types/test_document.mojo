@@ -239,7 +239,7 @@ def test_strictness() raises:
     # includes it) at compile time -- only `Value` supports lenient
     # duplicate keys, with last-write-wins semantics.
     var v2 = from_json[Value, lenient]('{"a": 1, "b": 2, "a": 3}')
-    assert_equal(v2["a"].int(), 3)
+    assert_equal(v2["a"], 3)
 
 
 def test_errors() raises:
@@ -273,7 +273,7 @@ def test_ignore_unicode() raises:
     var d = from_json[Document, opts](r'"ü"')
     # Verbatim bytes, escapes left undecoded — same as the DOM parser.
     var v = from_json[Value, opts](r'"ü"')
-    assert_equal(d.root().string(), v.string())
+    assert_equal(Value(d.root().string()), v)
 
 
 def test_corpus_parity() raises:

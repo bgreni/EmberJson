@@ -1,4 +1,4 @@
-from emberjson import read_lines, Object
+from emberjson import read_lines, Object, Value
 from std.testing import *
 from std.sys import is_defined
 
@@ -27,7 +27,7 @@ def test_read_lines_big() raises:
 
     var i = 0
     for line in read_lines("./bench_data/big_lines.jsonl"):
-        assert_equal(line.object(), Object({"key": i}))
+        assert_equal(line, Value(Object({"key": i})))
         i += 1
 
 
@@ -48,8 +48,8 @@ def test_leading_bom_is_stripped_from_the_first_record() raises:
         f.write_bytes(Span(bytes))
     var got = read_lines(bom_file).collect()
     assert_equal(len(got), 2)
-    assert_equal(got[0].int(), 1)
-    assert_equal(got[1].int(), 2)
+    assert_equal(got[0], 1)
+    assert_equal(got[1], 2)
 
 
 def main() raises:

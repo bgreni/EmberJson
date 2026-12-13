@@ -206,11 +206,11 @@ def test_truncation_at_chunk_boundaries() raises:
         with assert_raises():
             _ = from_json[Value](padded_to(total, '{"k":'))
         # Valid values ending exactly on the boundary must still parse.
-        assert_equal(from_json[Value](padded_to(total, "1234")).int(), 1234)
-        assert_equal(from_json[Value](padded_to(total, '"ok"')).string(), "ok")
-        assert_equal(
-            len(from_json[Value](padded_to(total, "[1,2]")).array()), 2
-        )
+        assert_equal(from_json[Value](padded_to(total, "1234")), 1234)
+        assert_equal(from_json[Value](padded_to(total, '"ok"')), "ok")
+        var arr = from_json[Value](padded_to(total, "[1,2]"))
+        assert_true(arr.is_array())
+        assert_equal(len(arr), 2)
 
 
 # ===========================================================================
@@ -439,7 +439,7 @@ def test_escaped_and_printable_bytes_still_accepted() raises:
     # A properly-escaped NUL (a six-character escape sequence, no raw
     # byte) decodes to a single NUL byte, giving a 3-byte string element.
     var escaped_nul = from_json[Value]('["a\\u0000a"]')
-    assert_equal(escaped_nul.array()[0].string().byte_length(), 3)
+    assert_equal(len(escaped_nul[0]), 3)
 
     # Raw DEL (0x7F) is not a control character under RFC 8259 SS7 and must
     # still be accepted unescaped.
