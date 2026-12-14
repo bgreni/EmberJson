@@ -5,7 +5,7 @@ preview = ["pixi-build"]
 description = "A json library for Mojo"
 name = "emberjson"
 platforms = ["osx-arm64", "linux-aarch64", "linux-64"]
-version = "0.5.0"
+version = "0.5.1"
 license = "Apache-2.0"
 license-file = "LICENSE"
 homepage = "https://github.com/bgreni/EmberJson"
@@ -36,14 +36,18 @@ mojo = "==1.2.0"
 
 [package]
 name = "emberjson"
-version = "0.5.0"
+version = "0.5.1"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = ">=0.2.6,<0.3" }
 
+# `mojo precompile` needs `emberserde.mojoc` in the same prefix as the
+# compiler that runs. pixi-build-mojo <=0.2.9 uses the build-prefix compiler,
+# 0.2.10+ the host-prefix one (and no longer sees the build prefix's
+# `.mojoc`s), so emberserde is listed under both.
 [package.host-dependencies]
 mojo-compiler = "==1.2.0"
-
+emberserde = { git = "https://github.com/bgreni/EmberSerde.git", tag = "0.2.0" }
 
 [package.build-dependencies]
 mojo-compiler = "==1.2.0"
