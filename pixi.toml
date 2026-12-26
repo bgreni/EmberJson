@@ -5,7 +5,7 @@ preview = ["pixi-build"]
 description = "A json library for Mojo"
 name = "emberjson"
 platforms = ["osx-arm64", "linux-aarch64", "linux-64"]
-version = "0.5.2"
+version = "0.6.0"
 license = "Apache-2.0"
 license-file = "LICENSE"
 homepage = "https://github.com/bgreni/EmberJson"
@@ -37,7 +37,7 @@ mojo = "==1.3.0"
 
 [package]
 name = "emberjson"
-version = "0.5.2"
+version = "0.6.0"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = ">=0.2.10.20261221", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }
