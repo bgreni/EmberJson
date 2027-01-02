@@ -132,7 +132,7 @@ struct _ObjectParseIndex(Movable):
     (0 = empty slot), probed linearly on the cached `key_hash`.
 
     This deliberately lives outside `Object`: an index field on `Object`
-    itself would grow the `Value` variant (sized by its largest member) and
+    itself would grow the `Value` union (sized by its largest member) and
     tax every parsed value. Empty `slots` means "no index" — small objects
     never allocate one.
     """
@@ -197,7 +197,7 @@ struct _ObjectParseIndex(Movable):
 struct Object(JsonValue, Sized):
     """Represents a key-value pair object.
     All keys are String and all values are of type `Value` which is
-    a variant type of any valid JSON type.
+    a union of any valid JSON type.
     """
 
     comptime Type = List[KeyValuePair]
@@ -259,10 +259,11 @@ struct Object(JsonValue, Sized):
         return -1
 
     def _upsert(mut self, var key: String, var item: Value):
-        """Single insertion path: replace the value if `key` already exists,
-        otherwise append. This is the only way values enter `_data`, so the
-        "no duplicate keys" invariant is structural for any `Object` mutation
-        path that goes through public methods or the parser.
+        """Replaces the value if `key` already exists, otherwise appends.
+
+        `__setitem__` and dict literals insert through here; the parser uses
+        `_append_for_parse`, which does its own duplicate check. The
+        constructor taking a list of pairs stores it unchecked.
         """
         var h = hash(key)
         var entry = self._find_entry(h, key)
@@ -303,18 +304,6 @@ struct Object(JsonValue, Sized):
                 raise duplicate_key(key)
         self._data.append(KeyValuePair(h, key^, item^))
         index.note_append(self._data, h)
-
-    def _append_unchecked(mut self, var key: String, var item: Value):
-        """Appends without the duplicate-key scan.
-
-        Safety:
-            Only valid when the caller guarantees `key` is not already
-            present (e.g. materializing a strict-mode `Document`, whose
-            tape was built with duplicate keys rejected). Violating this
-            breaks the structural "no duplicate keys" invariant.
-        """
-        var h = hash(key)
-        self._data.append(KeyValuePair(h, key^, item^))
 
     @always_inline
     def __setitem__(mut self, var key: String, var item: Value):

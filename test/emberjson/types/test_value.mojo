@@ -310,7 +310,7 @@ def test_booling() raises:
 
 
 def test_value_size() raises:
-    # Value is a Variant sized by its largest member (String/Object/Array,
+    # Value is a union sized by its largest member (String/Object/Array,
     # each 3 words) plus a discriminant. Every array slot and object entry
     # holds a Value inline, so growing any member type taxes every parsed
     # document. If this fails, a field was added to one of the member types

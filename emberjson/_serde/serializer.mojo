@@ -19,8 +19,8 @@ from std.format._utils import _FlushingWriteBuffer
 # of emberserde's format-agnostic traits (`emberserde/emberserde/serialize/
 # __init__.mojo`). Structurally this is `emberserde/test/_json_format.mojo`'s
 # `JsonSerializer`, generalized two ways:
-#   - generic over the writer type `W` (instead of hardcoding `String`), so a
-#     future caller can hand it EmberJson's `_FlushingWriteBuffer` and keep that
+#   - generic over the writer type `W` (instead of hardcoding `String`), so
+#     `to_json` can hand it the stdlib's `_FlushingWriteBuffer` and keep that
 #     writer's speed;
 #   - comptime-branching on `pretty` (and on the `indent` string) to drive
 #     `write_pretty`, which used to be a hand-written printer over a
@@ -40,7 +40,7 @@ comptime DefaultIndent = "    "
 """Indent one nesting level costs when `pretty` is on.
 
 A comptime parameter rather than a runtime field: the alternative threads a
-`String` through all five `*SerState` structs, paying an indirection per
+`String` through all four state structs, paying an indirection per
 container in the compact path too, which is the hot one."""
 
 
@@ -369,6 +369,16 @@ struct EmberJsonSerializer[
         return EmberJsonEnumSer[Self.W, Self.origin, Self.pretty, Self.indent](
             out=self.out, depth=d
         )
+
+    def serialize_unit_variant[
+        T: AnyType, variant: String
+    ](mut self, idx: UInt32) raises SerializationError:
+        # The tag alone, as serde writes a unit variant: `"<variant>"`.
+        comptime NAME = get_static_string[variant]()
+        comptime if _is_plain_key(NAME):
+            self.out[].write_string(get_static_string['"' + variant + '"']())
+        else:
+            self.serialize_string(NAME)
 
 
 def to_json[

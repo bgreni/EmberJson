@@ -364,6 +364,11 @@ def test_reject_comment() raises:
         _ = from_json[Value](s)
 
 
+def _skip_comma(mut p: Parser) raises:
+    p.data += 1
+    p.skip_whitespace()
+
+
 def test_expect_int_bytes() raises:
     var json = String(
         "12345, -67890, 1234567890123456789, -9876543210987654321"
@@ -373,22 +378,19 @@ def test_expect_int_bytes() raises:
     assert_equal(len(span1), 5)
     # 12345
 
-    p.expect(44)  # ,
-    p.skip_whitespace()
+    _skip_comma(p)
 
     var span2 = p.expect_int_bytes()
     assert_equal(len(span2), 6)
     # -67890
 
-    p.expect(44)  # ,
-    p.skip_whitespace()
+    _skip_comma(p)
 
     var span3 = p.expect_int_bytes()
     assert_equal(len(span3), 19)
     # 1234567890123456789
 
-    p.expect(44)  # ,
-    p.skip_whitespace()
+    _skip_comma(p)
 
     var span4 = p.expect_int_bytes()
     assert_equal(len(span4), 20)
@@ -405,91 +407,28 @@ def test_expect_float_bytes() raises:
     var span1 = p.expect_float_bytes()
     assert_equal(len(span1), 6)  # 123.45
 
-    p.expect(44)  # ,
-    p.skip_whitespace()
+    _skip_comma(p)
 
     var span2 = p.expect_float_bytes()
     assert_equal(len(span2), 7)  # -6.7e-8
 
-    p.expect(44)  # ,
-    p.skip_whitespace()
+    _skip_comma(p)
 
     var span3 = p.expect_float_bytes()
     assert_equal(len(span3), 6)  # 1.2E+3
 
-    p.expect(44)  # ,
-    p.skip_whitespace()
+    _skip_comma(p)
 
     var span4 = p.expect_float_bytes()
     assert_equal(len(span4), 25)  # 1234567890.123456789e-123
 
-    p.expect(44)  # ,
-    p.skip_whitespace()
+    _skip_comma(p)
 
     var span5 = p.expect_float_bytes()
     assert_equal(len(span5), 24)  # -0.000000000000000000001
 
 
-def test_expect_value_bytes() raises:
-    var json = String(
-        '{"a": 1}, [1, 2], "string", 12345, -12.34e5, true, false, null'
-    )
-    var p = Parser(json)
-
-    # Object
-    var span1 = p.expect_value_bytes()
-    assert_equal(len(span1), 8)
-    assert_equal(StringSpan(unsafe_from_utf8=span1), '{"a": 1}')
-
-    p.expect(44)  # ,
-
-    # Array
-    var span2 = p.expect_value_bytes()
-    assert_equal(len(span2), 6)
-    assert_equal(StringSpan(unsafe_from_utf8=span2), "[1, 2]")
-
-    p.expect(44)  # ,
-
-    # String
-    var span3 = p.expect_value_bytes()
-    assert_equal(len(span3), 8)
-    assert_equal(StringSpan(unsafe_from_utf8=span3), '"string"')
-
-    p.expect(44)  # ,
-
-    # Integer
-    var span4 = p.expect_value_bytes()
-    assert_equal(len(span4), 5)
-    assert_equal(StringSpan(unsafe_from_utf8=span4), "12345")
-
-    p.expect(44)  # ,
-
-    # Float
-    var span5 = p.expect_value_bytes()
-    assert_equal(len(span5), 8)
-    assert_equal(StringSpan(unsafe_from_utf8=span5), "-12.34e5")
-
-    p.expect(44)  # ,
-
-    # True
-    var span6 = p.expect_value_bytes()
-    assert_equal(len(span6), 4)
-    assert_equal(StringSpan(unsafe_from_utf8=span6), "true")
-
-    p.expect(44)  # ,
-
-    # False
-    var span7 = p.expect_value_bytes()
-    assert_equal(len(span7), 5)
-    assert_equal(StringSpan(unsafe_from_utf8=span7), "false")
-
-    p.expect(44)  # ,
-
-    # Null
-    var span8 = p.expect_value_bytes()
-    assert_equal(len(span8), 4)
-    assert_equal(StringSpan(unsafe_from_utf8=span8), "null")
-
+def test_truncated_literal() raises:
     with assert_raises(contains='Encountered EOF when expecting "true"'):
         var p = Parser("tru")
         _ = p.parse_true()

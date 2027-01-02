@@ -1,4 +1,5 @@
-from emberjson import from_json, try_from_json, ParseOptions, Value, Document
+from emberjson import from_json, try_from_json, ParseOptions, Value
+from std.collections import Dict
 from std.testing import (
     assert_true,
     assert_false,
@@ -241,11 +242,11 @@ def test_ignore_unicode_keeps_well_formed_escapes_raw() raises:
 
 def test_ignore_unicode_does_not_validate_escapes() raises:
     # Documented contract: the flag is a trusted-input speed knob. Malformed
-    # escapes are stored raw, never decoded, never rejected.
+    # `\u` escapes are stored raw, never decoded, never rejected.
     var v = from_json[Value, _IGNORE_UNICODE]('{"k":"\\u12G4"}')
     assert_equal(len(v["k"]), 6)
-    var d = from_json[Document, _IGNORE_UNICODE]('{"k":"\\uD800"}')
-    _ = d
+    var d = from_json[Dict[String, String], _IGNORE_UNICODE]('{"k":"\\uD800"}')
+    assert_equal(d["k"].byte_length(), 6)
 
 
 def test_out_of_range_integers_fall_back_to_float_on_every_path() raises:
@@ -253,8 +254,6 @@ def test_out_of_range_integers_fall_back_to_float_on_every_path() raises:
     for s in big:
         var v = from_json[Value](s)
         assert_true(v.is_float())
-        var d = from_json[Document](s)
-        assert_true(d.root().is_float())
         var l = from_json[List[Float64]]("[" + s + "]")
         assert_equal(Value(l[0]), v)
     assert_equal(
@@ -269,8 +268,6 @@ def test_float_overflow_raises_and_underflow_rounds_to_zero_everywhere() raises:
     for s in [String("1e400"), nines]:
         with assert_raises():
             _ = from_json[Value](s)
-        with assert_raises():
-            _ = from_json[Document](s)
         with assert_raises():
             _ = from_json[List[Float64]]("[" + s + "]")
     assert_equal(from_json[Value]("1e-400"), 0.0)
@@ -290,9 +287,6 @@ def test_int64_min_stays_signed_on_every_path() raises:
     var v = from_json[Value](s)
     assert_true(v.is_int())
     assert_equal(v, Int64.min)
-    var d = from_json[Document](s)
-    assert_true(d.root().is_int())
-    assert_equal(d.root().int(), Int64.min)
     assert_equal(from_json[List[Int64]]("[" + s + "]")[0], Int64.min)
     # One past the boundary falls back to Float64 on the DOM paths
     assert_true(from_json[Value]("-9223372036854775809").is_float())

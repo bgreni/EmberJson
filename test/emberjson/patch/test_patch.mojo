@@ -151,6 +151,17 @@ def test_patch_from_string() raises:
     assert_equal(doc["baz"], "qux")
 
 
+def test_index_zero_of_an_empty_array() raises:
+    for op in ["remove", "replace"]:
+        var v = from_json[Value]('{"b":[]}')
+        with assert_raises(contains="Invalid array index"):
+            patch(v, String('[{"op":"', op, '","path":"/b/0","value":1}]'))
+        assert_equal(to_json(v), '{"b":[]}')
+    var v = from_json[Value]('{"b":[]}')
+    patch(v, '[{"op":"add","path":"/b/0","value":1}]')
+    assert_equal(to_json(v), '{"b":[1]}')
+
+
 def test_non_string_op_path_from_are_rejected_and_leave_doc_unchanged() raises:
     var doc = from_json[Value]('{"a": 1}')
     var bad: List[String] = [

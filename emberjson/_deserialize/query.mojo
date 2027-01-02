@@ -1,20 +1,20 @@
 """Partial-access JSON Pointer queries over raw input.
 
 `parse_pointer(s, "/a/b/3")` navigates the raw JSON text to one RFC 6901
-target and materializes only that subtree. Navigation runs on the stage-1
-structural index: sibling values are skipped with bracket depth-hops over
-structural positions, never visiting their tokens, so sparse queries into
-large documents cost a fraction of a full parse (~3-5x faster on the
-bench corpus; more the deeper the skipped content).
+target and materializes only that subtree. Navigation is a single pass
+that never builds anything: sibling values are skipped by their delimiters
+alone (a string by its quotes, a container by counting its brackets), so
+sparse queries into large documents cost a fraction of a full parse.
 
 Contract (the price of the speed): the TARGET subtree is fully validated
 and parsed like any other value, and every container/key actually
 traversed is checked — but skipped bytes are only checked for string
-boundaries; an unterminated enclosing container or trailing content is
-not detected (`parse_pointer('{"a":1', "/a")` returns `1`), and duplicate
-keys on the traversed path resolve to the first match.
+boundaries and for a backslash outside a string (which raises); an
+unterminated enclosing container or trailing content is not detected
+(`parse_pointer('{"a":1', "/a")` returns `1`), and duplicate keys on the
+traversed path resolve to the first match.
 `parse_pointer('{"bad": nope, "good": 1}', "/good")` succeeds. Use
-`parse` when whole-document validation matters.
+`from_json[Value]` when whole-document validation matters.
 
 Pointer semantics mirror `resolve_pointer` (RFC 6901): `~0`/`~1`
 unescaping, integer tokens address arrays and double as object keys via
@@ -25,7 +25,7 @@ match their unescaped pointer spelling.
 
 from .parser import Parser, ParseOptions
 from ._parser_helper import ptr_dist, _next_backslash, copy_to_string
-from emberjson._index import structural_index
+from ._scan import hop_value, skip_string_raw, skip_ws_run
 from emberjson._pointer import PointerIndex
 from emberjson._utf8 import is_valid_utf8
 from emberjson.value import Value
@@ -48,46 +48,18 @@ from std.sys.intrinsics import unlikely
 
 
 @always_inline
-def _q_byte(
-    base: BytePtr, positions: List[UInt32], cur: Int
-) raises DeserializationError -> Byte:
-    if unlikely(cur >= len(positions)):
+def _q_byte(p: BytePtr, end: BytePtr) raises DeserializationError -> Byte:
+    if unlikely(p >= end):
         raise unexpected_eof()
-    return base[unsafe_offset=Int(positions[cur])]
-
-
-def _skip_value_positions(
-    base: BytePtr, positions: List[UInt32], var cur: Int
-) raises DeserializationError -> Int:
-    """The position cursor one past the value starting at `cur`. Strings
-    are exactly two positions (their quotes); containers are depth-hopped
-    over structural positions without visiting token content."""
-    var b = _q_byte(base, positions, cur)
-    if b == `"`:
-        return cur + 2
-    if b == `{` or b == `[`:
-        var depth = 1
-        cur += 1
-        var n = len(positions)
-        while depth > 0:
-            if unlikely(cur >= n):
-                raise unexpected_eof()
-            var c = base[unsafe_offset=Int(positions[cur])]
-            depth += (
-                Int(c == `{`) + Int(c == `[`) - Int(c == `}`) - Int(c == `]`)
-            )
-            cur += 1
-        return cur
-    return cur + 1
+    return p[]
 
 
 def _key_matches(
-    base: BytePtr, start_off: Int, end_off: Int, needle: String
+    start: BytePtr, end: BytePtr, needle: String
 ) raises DeserializationError -> Bool:
-    """Compares the key's DECODED bytes against `needle`; keys containing
-    escapes (rare) are decoded before comparison."""
-    var start = base.unsafe_offset(start_off)
-    var end = base.unsafe_offset(end_off)
+    """Compares the DECODED bytes of the key content `[start, end)` against
+    `needle`; keys containing escapes (rare) are decoded before
+    comparison."""
     var nb = needle.as_bytes()
     var bs = _next_backslash(start, end)
     if bs >= end:
@@ -155,87 +127,79 @@ def _parse_pointer_impl[
         if not is_valid_utf8(s):
             raise invalid_utf8()
     # An empty pointer addresses the whole document: parse it normally
-    # (full validation, no index needed).
+    # (full validation).
     if len(path.tokens) == 0:
-        var whole = Parser[options=options](s)
+        var whole = Parser[options=options._utf8_validated()](s)
         return whole.parse()
 
-    var base = Pointer(s.unsafe_ptr())
-    var positions = List[UInt32]()
-    structural_index[False](base, s.byte_length(), positions)
-    if unlikely(len(positions) == 0):
-        raise unexpected_eof()
-
-    var cur = 0
+    var end = s.unsafe_ptr().unsafe_offset(s.byte_length())
+    # `p` rests on the first byte of a value (or at `end`).
+    var p = skip_ws_run(s.unsafe_ptr(), end)
     for ti in range(len(path.tokens)):
         ref token = path.tokens[ti]
-        var b = _q_byte(base, positions, cur)
+        var b = _q_byte(p, end)
         if b == `{`:
-            # Integer tokens double as object keys via their decimal
-            # spelling, mirroring `resolve_pointer`.
-            var needle: String
-            if token.isa[String]():
-                needle = token[String].copy()
-            else:
-                needle = String(token[Int])
-            cur += 1
+            var needle = token.to_key()
+            p = skip_ws_run(p.unsafe_offset(1), end)
             while True:
-                var kb = _q_byte(base, positions, cur)
+                var kb = _q_byte(p, end)
                 if kb == `}`:
                     raise key_not_found(needle)
                 if unlikely(kb != `"`):
                     raise expected_key(kb)
-                var k_start = Int(positions[cur]) + 1
-                if unlikely(_q_byte(base, positions, cur + 1) != `"`):
-                    raise unexpected_eof()
-                var k_end = Int(positions[cur + 1])
-                cur += 2
-                var colon = _q_byte(base, positions, cur)
+                var k_start = p.unsafe_offset(1)
+                var k_end = skip_string_raw(p, end).unsafe_offset(-1)
+                p = skip_ws_run(k_end.unsafe_offset(1), end)
+                var colon = _q_byte(p, end)
                 if unlikely(colon != `:`):
                     raise expected_colon(colon)
-                cur += 1
-                if _key_matches(base, k_start, k_end, needle):
+                p = skip_ws_run(p.unsafe_offset(1), end)
+                if _key_matches(k_start, k_end, needle):
                     break
-                cur = _skip_value_positions(base, positions, cur)
-                var after = _q_byte(base, positions, cur)
+                p = skip_ws_run(hop_value(p, end), end)
+                var after = _q_byte(p, end)
                 if after == `,`:
-                    cur += 1
+                    p = skip_ws_run(p.unsafe_offset(1), end)
                 elif after == `}`:
                     raise key_not_found(needle)
                 else:
                     raise expected_separator(`}`, after)
         elif b == `[`:
-            if not token.isa[Int]():
-                raise invalid_array_index(token[String])
-            var remaining = token[Int]
-            cur += 1
-            if _q_byte(base, positions, cur) == `]`:
+            var remaining: Int
+            match token:
+                case .index(index):
+                    remaining = index
+                case .key(ref key):
+                    raise invalid_array_index(key)
+            p = skip_ws_run(p.unsafe_offset(1), end)
+            if _q_byte(p, end) == `]`:
                 raise index_out_of_bounds()
             while remaining > 0:
-                cur = _skip_value_positions(base, positions, cur)
-                var after = _q_byte(base, positions, cur)
+                p = skip_ws_run(hop_value(p, end), end)
+                var after = _q_byte(p, end)
                 if after == `,`:
-                    cur += 1
+                    p = skip_ws_run(p.unsafe_offset(1), end)
                 elif after == `]`:
                     raise index_out_of_bounds()
                 else:
                     raise expected_separator(`]`, after)
                 remaining -= 1
         else:
-            if token.isa[String]():
-                raise cannot_traverse(token[String], by_key=True)
-            raise cannot_traverse(String(token[Int]), by_key=False)
+            match token:
+                case .key(ref key):
+                    raise cannot_traverse(key, by_key=True)
+                case .index(index):
+                    raise cannot_traverse(String(index), by_key=False)
 
-    # Materialize (and fully validate) just the target subtree. `cur` runs
-    # one past the end when the pointer's last token was matched by the final
-    # `"key":` of a truncated document, so guard it like `_q_byte` does.
-    if unlikely(cur >= len(positions)):
+    # Materialize (and fully validate) just the target subtree. `p` is at
+    # the end when the pointer's last token was matched by the final
+    # `"key":` of a truncated document.
+    if unlikely(p >= end):
         raise unexpected_eof()
-    var off = Int(positions[cur])
-    var p = Parser[options=options](
-        ptr=base.unsafe_offset(off), length=s.byte_length() - off
+    var target = Parser[options=options._utf8_validated()](
+        ptr=p, length=ptr_dist(p, end)
     )
-    return p.parse_value()
+    return target.parse_value()
 
 
 @always_inline

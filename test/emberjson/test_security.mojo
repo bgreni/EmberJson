@@ -1,21 +1,28 @@
-"""Series of tests that cover a series of bugs claude discovered.
+"""Series of tests that cover a series of bugs claude discovered. Unless a
+test says otherwise the bug is fixed, and the comment above it describes the
+code as it was before the fix.
 """
 
 from emberjson import (
     from_json,
+    parse_pointer,
     Array,
-    Document,
     Object,
     Value,
     to_json,
     minify,
     PointerIndex,
     coerce_string,
+    ParseOptions,
 )
 from emberjson._pointer import resolve_pointer, parse_int
 from emberjson._serde import from_json as _serde_from_json
 from emberjson.patch._patch import patch
-from emberjson.lazy import LazyString
+from emberjson.lazy import LazyString, LazyValue
+from std.collections import Dict
+from std.ffi import external_call
+from std.memory import unsafe_memcpy
+from std.sys.info import CompilationTarget
 from std.testing import (
     assert_true,
     assert_false,
@@ -23,6 +30,23 @@ from std.testing import (
     assert_raises,
     TestSuite,
 )
+
+
+@fieldwise_init
+struct _SkipsAll(Defaultable, Movable):
+    """Binds no key of the inputs below, so every member's value goes
+    through reflection's validating skip."""
+
+    var unused_: Optional[Int]
+
+    def __init__(out self):
+        self.unused_ = None
+
+
+def _lazy_get(s: StringSpan) raises:
+    """Captures `s` in a root `Lazy` and reads it back. A container's
+    capture only counts brackets, so `get()` is what validates it."""
+    _ = from_json[LazyValue[ImmAnyOrigin]](s).get()
 
 
 # ===========================================================================
@@ -63,15 +87,15 @@ def test_c4_key_not_escaped() raises:
     var out = to_json(obj)
     # Correct output would escape the newlines: "key\\nwith\\nnewlines"
     # Bug: literal newline bytes appear in the key — assert the fixed form.
-    assert_true("\\n" in out)  # FAILS: newlines are not escaped
+    assert_true("\\n" in out)
 
 
 def test_c4_value_not_escaped() raises:
     var v = Value("line1\nline2")
     var out = to_json(v)
-    # Correct: '"line1\\nline2"' (15 chars, newline escaped as \n)
+    # Correct: '"line1\\nline2"' (14 chars, newline escaped as \n)
     # Bug: '"line1' + newline + 'line2"' (literal newline inside JSON string)
-    assert_equal(out, '"line1\\nline2"')  # FAILS: newline is not escaped
+    assert_equal(out, '"line1\\nline2"')
 
 
 # ===========================================================================
@@ -215,10 +239,11 @@ def test_truncation_at_chunk_boundaries() raises:
 
 # ===========================================================================
 # An embedded NUL after a scalar must be rejected, not treated as the
-# `PaddedBuffer` pad. The index-driven engine (which `parse_document` takes
-# for inputs >= PAD_INPUT_THRESHOLD) whitelisted NUL as a token terminator,
-# so `123<NUL>4` parsed as `123` while the byte-walk engine rejected the
-# same bytes — a parser differential that silently changed the value.
+# `PaddedBuffer` pad or as the end of the input. An engine that whitelisted
+# NUL as a token terminator once parsed `123<NUL>4` as `123` while the
+# byte walk rejected the same bytes — a parser differential that silently
+# changed the value. Every reader is held to it: `Value`, reflection's
+# typed reads and its validating skip, and a `Lazy` capture.
 # ===========================================================================
 def test_embedded_nul_after_scalar_is_rejected() raises:
     def with_nul(prefix: StringSpan, suffix: StringSpan) -> List[Byte]:
@@ -235,8 +260,10 @@ def test_embedded_nul_after_scalar_is_rejected() raises:
             unsafe_from_utf8=Span(bytes).unsafe_origin_cast[origin_of(bytes)]()
         )
 
-    # Short inputs (byte-walk engine) and padded inputs (index engine) must
-    # agree, so pad past PAD_INPUT_THRESHOLD as well as staying under it.
+    # Short inputs and padded inputs must agree (`Value` parses a padded
+    # copy past PAD_INPUT_THRESHOLD, and reflection reads scalars unchecked
+    # away from the end of the input), so pad past it as well as staying
+    # under it.
     var filler = String()
     for i in range(12):
         filler += '"k' + String(i) + '":"vvvvvvvvvvvvvvvv",'
@@ -244,27 +271,33 @@ def test_embedded_nul_after_scalar_is_rejected() raises:
     for lead in [String(""), filler]:
         var after_number = with_nul("{" + lead + '"a":123', "4}")
         with assert_raises():
-            _ = from_json[Document](as_slice(after_number))
+            _ = from_json[_SkipsAll](as_slice(after_number))
+        with assert_raises():
+            _lazy_get(as_slice(after_number))
         with assert_raises():
             _ = from_json[Value](as_slice(after_number))
 
         var after_literal = with_nul("{" + lead + '"a":true', "}")
         with assert_raises():
-            _ = from_json[Document](as_slice(after_literal))
+            _ = from_json[_SkipsAll](as_slice(after_literal))
+        with assert_raises():
+            _lazy_get(as_slice(after_literal))
         with assert_raises():
             _ = from_json[Value](as_slice(after_literal))
 
         var in_array = with_nul("[" + "1", "2]")
         with assert_raises():
-            _ = from_json[Document](as_slice(in_array))
+            _ = from_json[List[Int]](as_slice(in_array))
+        with assert_raises():
+            _lazy_get(as_slice(in_array))
         with assert_raises():
             _ = from_json[Value](as_slice(in_array))
 
 
 # ===========================================================================
 # RFC 8259 SS7: every byte U+0000-U+001F inside a JSON string must be
-# escaped. The serial fallback scanners (`Parser.read_serial` and the
-# matching fallback in `_tape_string`) only rejected \n \t \r, so any other
+# escaped. The serial fallback scanner (in `Parser.scan_string`) once only
+# rejected \n \t \r, so any other
 # raw control byte -- including an embedded NUL -- parsed successfully
 # whenever the string was scanned by the serial path rather than the SIMD
 # scanner. That happens for short (unpadded) inputs whose string opens with
@@ -294,7 +327,9 @@ def test_raw_control_byte_in_string_is_rejected() raises:
         with assert_raises():
             _ = from_json[Value](as_slice(data))
         with assert_raises():
-            _ = from_json[Document](as_slice(data))
+            _ = from_json[List[String]](as_slice(data))
+        with assert_raises():
+            _lazy_get(as_slice(data))
 
 
 def test_raw_control_byte_in_string_rejected_via_reflection() raises:
@@ -340,7 +375,11 @@ def test_raw_nul_in_object_key_is_rejected() raises:
     with assert_raises():
         _ = from_json[Value](as_slice(data))
     with assert_raises():
-        _ = from_json[Document](as_slice(data))
+        _ = from_json[Dict[String, Int]](as_slice(data))
+    with assert_raises():
+        _ = from_json[_SkipsAll](as_slice(data))
+    with assert_raises():
+        _lazy_get(as_slice(data))
 
 
 def test_raw_nul_in_top_level_string_is_rejected() raises:
@@ -364,7 +403,9 @@ def test_raw_nul_in_top_level_string_is_rejected() raises:
     with assert_raises():
         _ = from_json[Value](as_slice(data))
     with assert_raises():
-        _ = from_json[Document](as_slice(data))
+        _ = from_json[String](as_slice(data))
+    with assert_raises():
+        _lazy_get(as_slice(data))
 
 
 def test_raw_control_byte_rejected_at_every_scanner_boundary() raises:
@@ -395,20 +436,26 @@ def test_raw_control_byte_rejected_at_every_scanner_boundary() raises:
         filler120 += "0123456789"
 
     # (a) "a<NUL>a" first in a 50-byte array: opens with >= SIMD8_WIDTH
-    # bytes remaining, so the SIMD scanner handles it.
+    # bytes remaining, so the SIMD scanner handles it (and reflection's
+    # word-at-a-time scan).
     var simd_path = with_byte('["a', 0, 'a","' + filler40 + '"]')
     with assert_raises():
         _ = from_json[Value](as_slice(simd_path))
     with assert_raises():
-        _ = from_json[Document](as_slice(simd_path))
+        _ = from_json[List[String]](as_slice(simd_path))
+    with assert_raises():
+        _lazy_get(as_slice(simd_path))
 
     # (b) "a<NUL>a" last in a 50-byte array: opens with < SIMD8_WIDTH bytes
-    # remaining, so the unpadded parse falls back to the serial scanner.
+    # remaining, so the unpadded parse falls back to the serial scanner
+    # (and reflection's scan to its bytewise tail).
     var serial_path = with_byte('["' + filler40 + '","a', 0, 'a"]')
     with assert_raises():
         _ = from_json[Value](as_slice(serial_path))
     with assert_raises():
-        _ = from_json[Document](as_slice(serial_path))
+        _ = from_json[List[String]](as_slice(serial_path))
+    with assert_raises():
+        _lazy_get(as_slice(serial_path))
 
     # (c) "a<NUL>a" last in a >=130-byte array: total length crosses
     # PAD_INPUT_THRESHOLD, so the padded engine (always SIMD) handles it.
@@ -416,7 +463,9 @@ def test_raw_control_byte_rejected_at_every_scanner_boundary() raises:
     with assert_raises():
         _ = from_json[Value](as_slice(padded_path))
     with assert_raises():
-        _ = from_json[Document](as_slice(padded_path))
+        _ = from_json[List[String]](as_slice(padded_path))
+    with assert_raises():
+        _lazy_get(as_slice(padded_path))
 
 
 def test_escaped_and_printable_bytes_still_accepted() raises:
@@ -445,12 +494,16 @@ def test_escaped_and_printable_bytes_still_accepted() raises:
     # still be accepted unescaped.
     var del_data = with_byte('["a', 0x7F, 'a"]')
     _ = from_json[Value](as_slice(del_data))
-    _ = from_json[Document](as_slice(del_data))
+    assert_equal(
+        from_json[List[String]](as_slice(del_data))[0].byte_length(), 3
+    )
+    _lazy_get(as_slice(del_data))
 
     # An escaped newline (backslash-n, not a raw LF byte) continues to
     # parse correctly.
     _ = from_json[Value]('["a\\na"]')
-    _ = from_json[Document]('["a\\na"]')
+    assert_equal(from_json[List[String]]('["a\\na"]')[0], "a\na")
+    _lazy_get('["a\\na"]')
 
 
 # ===========================================================================
@@ -478,11 +531,12 @@ def test_minify_rejects_string_whose_escape_runs_into_eof() raises:
 
 
 # ===========================================================================
-# [F4] The recursive `Value`/`Document` parsers have no nesting-depth limit
-# The tape builder (`tape_indexed.mojo`) caps container nesting against a
-# fixed-size scope stack, but the recursive-descent `Value` parser recurses
-# on every open bracket with no counter at all — deeply nested input can
-# overflow the call stack instead of raising a clean parse error.
+# [F4] The recursive parsers had no nesting-depth limit
+# The recursive-descent `Value` parser recursed on every open bracket with
+# no counter at all — deeply nested input could overflow the call stack
+# instead of raising a clean parse error. Every reader now counts against
+# `ParseOptions.max_depth`: `Value`, reflection (reads and skips) and a
+# `Lazy` capture.
 # ===========================================================================
 
 
@@ -499,7 +553,10 @@ def _nested(open: String, close: String, n: Int, middle: String) -> String:
 def test_nesting_at_the_limit_parses_on_every_strategy() raises:
     var ok = _nested("[", "]", 1024, "")
     _ = from_json[Value](ok)
-    _ = from_json[Document](ok)
+    _lazy_get(ok)
+    # The skipped value sits one level down, so 1023 levels of it reach
+    # the limit.
+    _ = from_json[_SkipsAll]('{"z":' + _nested("[", "]", 1023, "") + "}")
 
 
 def test_nesting_beyond_the_limit_is_rejected_not_a_crash() raises:
@@ -507,12 +564,17 @@ def test_nesting_beyond_the_limit_is_rejected_not_a_crash() raises:
     with assert_raises():
         _ = from_json[Value](arrays)
     with assert_raises():
-        _ = from_json[Document](arrays)
+        # The capture itself counts levels: no `get()` needed.
+        _ = from_json[LazyValue[ImmAnyOrigin]](arrays)
+    with assert_raises():
+        _ = from_json[_SkipsAll]('{"z":' + _nested("[", "]", 1024, "") + "}")
     var objects = _nested('{"a":', "}", 1025, "1")
     with assert_raises():
         _ = from_json[Value](objects)
     with assert_raises():
-        _ = from_json[Document](objects)
+        _ = from_json[LazyValue[ImmAnyOrigin]](objects)
+    with assert_raises():
+        _ = from_json[_SkipsAll](objects)
     # reflection reaches the same parser through `Value`-typed elements
     var via_reflection = _nested("[", "]", 2000, "")
     with assert_raises():
@@ -521,6 +583,142 @@ def test_nesting_beyond_the_limit_is_rejected_not_a_crash() raises:
     var deep = _nested("[", "]", 50_000, "")
     with assert_raises():
         _ = from_json[Value](deep)
+
+
+def test_skip_past_level_64_under_a_limit_of_100() raises:
+    # The skip keeps a bit per level, in 64-bit words: a limit that is no
+    # multiple of 64 still has a word for its last levels (91 here).
+    comptime D100 = ParseOptions(max_depth=100)
+    var s = '{"z":' + _nested('{"a":[[1],', "]}", 45, "2") + "}"
+    _ = from_json[Value, D100](s)
+    _ = from_json[_SkipsAll, D100](s)
+
+
+@fieldwise_init
+struct _Row(Defaultable, Movable):
+    var id: Int
+    var name: String
+    var ok: Bool
+    var tags: List[String]
+    var any: Optional[Value]
+
+    def __init__(out self):
+        self.id = 0
+        self.name = String()
+        self.ok = False
+        self.tags = List[String]()
+        self.any = None
+
+
+# Keys compared a table entry (three words here) at a time: `_Row`'s fit one
+# word, and there are enough fields here for an out-of-order key to be
+# hashed.
+@fieldwise_init
+struct _LongKeys(Movable):
+    var id: Int
+    var profile_link_color: Int
+    var profile_text_color: Int
+    var k3: Int
+    var k4: Int
+    var k5: Int
+    var k6: Int
+    var k7: Int
+    var k8: Int
+
+
+def _read[T: Movable & Deinitable](s: StringSpan[ImmAnyOrigin]):
+    try:
+        _ = from_json[T](s)
+    except:
+        pass
+
+
+def test_typed_parse_reads_nothing_past_the_input() raises:
+    # Every prefix of each document is parsed where its last byte is the
+    # last before an unreadable page: a read past the input is a fault.
+    comptime PAGE = 65536  # A multiple of every page size in use.
+    comptime ANON_PRIVATE = 0x1002 if CompilationTarget.is_macos() else 0x22
+    var base = external_call["mmap", Int](
+        Int(0), 2 * PAGE, Int32(3), Int32(ANON_PRIVATE), Int32(-1), Int(0)
+    )
+    assert_true(base != -1, "mmap failed")
+    assert_equal(
+        external_call["mprotect", Int32](base + PAGE, PAGE, Int32(0)), 0
+    )
+    var end = Pointer[Byte, MutAnyOrigin](unsafe_from_address=base + PAGE)
+    comptime O = ImmAnyOrigin
+    for doc in [
+        String('{"id":12,"name":"ember","ok":false,"tags":["a"],"any":null}'),
+        (
+            '{\n    "id": 1,\n    "tags": [\n        "a",\n        "bc"\n    ],'
+            '\n    "any": {\n        "a": [\n            1\n        ]\n    }\n}'
+            "\n                    "
+        ),
+        '{ "zz" : [ 1 , { "u" : "v" } ] ,\t"name" :\r\n "x" , "ok" : true }',
+        "[true,false,true,false]",
+        (
+            '["","0123456","01234567","0123456789abcde","0123456789abcdef",'
+            '"0123456789abcdef0123456789abcdef0","a\\nb","é日本語"]'
+        ),
+        "[1,23,456,12345678,1234567812345678,-1.5e3,0.0625,null]",
+        "[2e5,-1.25E+10,3e-7,0.1e00000000000000000001]",
+        "[-1,-23,0,-0, 7 ,-9,1234567,-1234567,12345678,-12345678,-,1]",
+        '{"id": -1234567, "tags": [], "k0": 7,"k1":-8, "k8":  9}',
+        (
+            '["é日本語0123456789abcdefé","日本語","é",'
+            '"0123456789abcdef0123456789abcdé","0123456789abcd","xyz"]'
+        ),
+        '{"a":{"b":[1,2,{"c":"d"}]},"zz":[10,{"u":"0123456789abcdefghij"}]}',
+        '{"k0":0,"k1":1,"k2":2,"k3":3,"k4":4,"k5":5,"k6":6,"k7":7,"k8":8,"k0":9}',
+        (
+            '{"id":1,"profile_link_color":2,"profile_text_color":3,"k3":4,'
+            '"k5":6,"k4":5,"profile_text_colour":0,"k8":9,"k7":8,"k6":7}'
+        ),
+        '{"k8":9,"k7":8,"k6":7,"profile_text_color":3,"id":1,"k3":4}',
+        # Skipped strings with escapes, keys and values: a backslash, or
+        # the byte it escapes, is the last before the page.
+        (
+            '{"a\\nb":"x\\ty\\\\","0123456789abcdef\\"":"\\n",'
+            '"z":["\\u00e9\\n","é123456789abcdef\\t0123456789abcdef"]}'
+        ),
+        # Escapes: decoded a word at a time, skipped, and spelling a key.
+        (
+            '["a\\u00e9b\\ud83d\\ude00cdefghijklmnop\\n",'
+            '"\\\\\\"\\/\\b\\f\\r\\t0123456789abcdef\\u4e2d","\\u0041"]'
+        ),
+        (
+            '{"zz":"0123456789 \\"abcdef\\" \\u00e9\\ud83d\\ude00'
+            ' ghijklmno\\n","na\\u006de":"x\\ty\\u4e2d","\\u0069d":3}'
+        ),
+    ]:
+        for n in range(doc.byte_length() + 1):
+            var at = end.unsafe_offset(-n)
+            unsafe_memcpy(dest=at, src=doc.unsafe_ptr(), count=n)
+            var s = StringSpan[O](
+                unsafe_from_utf8=Span[Byte, O](
+                    unsafe_ptr=at.unsafe_mut_cast[False]().unsafe_origin_cast[
+                        O
+                    ](),
+                    length=n,
+                )
+            )
+            _read[_Row](s)
+            _read[_LongKeys](s)
+            _read[_SkipsAll](s)
+            _read[LazyValue[O]](s)
+            _read[List[Int]](s)
+            _read[List[Optional[Float64]]](s)
+            _read[List[String]](s)
+            _read[List[Bool]](s)
+            _read[List[LazyValue[O]]](s)
+            _read[Dict[String, Int]](s)
+            _read[Dict[String, Value]](s)
+            for path in ["/zz/1/u", "/any/a/0", "/7", "/k8"]:
+                try:
+                    _ = parse_pointer(s, path)
+                except:
+                    pass
+    _ = external_call["munmap", Int32](base, 2 * PAGE)
 
 
 def test_minify_trailing_whitespace_does_not_over_read() raises:

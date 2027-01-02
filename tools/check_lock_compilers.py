@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """Assert `pixi.lock` names exactly one Mojo compiler version.
 
-The lockfile records the compiler twice over: once for the workspace
-environment that runs the tests, and once for emberserde's source build
-environment, which produces `emberserde.mojoc`. A `.mojoc` only loads with the
-compiler that built it, but pixi solves the two independently --
-`pixi update mojo` moves only the first, and editing the emberserde spec
-re-solves only the second. When they drift, every stage fails with
-"precompiled file is incompatible" followed by a cascade of unrelated-looking
-errors. Keep them together with `pixi update mojo emberserde`.
+emberserde is a prebuilt mojo-forge package that requires one exact Mojo
+compiler, so the `mojo`, `mojo-compiler` and `emberserde` pins in `pixi.toml`
+have to move together.
 
     pixi run check_lock_compilers
 """
@@ -32,15 +27,11 @@ def main() -> int:
         print(f"{LOCKFILE}: no mojo-compiler packages found", file=sys.stderr)
         return 1
 
-    print(
-        f"{LOCKFILE}: mixes Mojo compilers, so emberserde.mojoc will not load"
-        " with the workspace compiler:",
-        file=sys.stderr,
-    )
+    print(f"{LOCKFILE}: mixes Mojo compilers:", file=sys.stderr)
     for version in versions:
         print(f"  mojo-compiler {version}", file=sys.stderr)
     print(
-        "Re-resolve both together with `pixi update mojo emberserde`.",
+        "Move the Mojo and emberserde pins in pixi.toml together.",
         file=sys.stderr,
     )
     return 1

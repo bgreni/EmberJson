@@ -5,7 +5,6 @@ from emberjson import (
     to_json,
     to_json_pretty,
     Value,
-    Document,
     Parser,
     minify,
     ParseOptions,
@@ -22,8 +21,6 @@ from std.benchmark import (
     BenchConfig,
     keep,
 )
-from emberjson._index import structural_index
-from emberjson.utils import PaddedBuffer
 from std.python import Python
 from std.sys import argv
 from std.pathlib import Path
@@ -424,18 +421,6 @@ def run_benchchecks(mut m: Bench) raises:
         m, benchmark_deserialize_with_reflection[Canada], canada
     )
 
-    run["ParseTwitterDoc"](m, benchmark_document_parse, twitter)
-    run["ParseCitmCatalogDoc"](m, benchmark_document_parse, catalog)
-    run["ParseCitmCatalogMinifyDoc"](
-        m, benchmark_document_parse, catalog_minify
-    )
-    run["ParseCanadaDoc"](m, benchmark_document_parse, canada)
-
-    run["Stage1Twitter"](m, benchmark_stage1, twitter)
-    run["Stage1CitmCatalog"](m, benchmark_stage1, catalog)
-    run["Stage1CitmCatalogMinify"](m, benchmark_stage1, catalog_minify)
-    run["Stage1Canada"](m, benchmark_stage1, canada)
-
     run["ParsePointerTwitter"](
         m, benchmark_parse_pointer["/statuses/99/user/screen_name"], twitter
     )
@@ -452,7 +437,6 @@ def run_benchchecks(mut m: Bench) raises:
     )
 
     run["ParseExtraLarge"](m, benchmark_json_parse[True], data)
-    run["ParseExtraLargeDoc"](m, benchmark_document_parse, data)
     run["ParseHeavyUnicode"](m, benchmark_json_parse[True], unicode)
     run["ParseHeavyIgnoreUnicode"](m, benchmark_ignore_unicode, unicode)
 
@@ -465,11 +449,7 @@ def run_benchchecks(mut m: Bench) raises:
     var statuses = make_corpus(from_json[Value](twitter)["statuses"])
     var users = make_corpus(from_json[Value](data))
     run_batch["ParseStatusBatch"](m, benchmark_batch_parse, statuses)
-    run_batch["ParseStatusBatchDoc"](
-        m, benchmark_batch_document_parse, statuses
-    )
     run_batch["ParseUserBatch"](m, benchmark_batch_parse, users)
-    run_batch["ParseUserBatchDoc"](m, benchmark_batch_document_parse, users)
     run_batch["ParseUserBatchWithReflection"](
         m, benchmark_batch_deserialize[User], users
     )
@@ -543,40 +523,12 @@ def benchmark_parse_pointer[
     b.iter(lambda () raises {imm s}: keep(parse_pointer(s, String(path))))
 
 
-def benchmark_stage1(mut b: Bencher, s: String) raises:
-    # End-to-end stage-1 structural indexing: pad-copy + index, fresh
-    # buffers per iteration (matching the Parse* rows' methodology).
-    @always_inline
-    def do() raises {imm s}:
-        var buf = PaddedBuffer(StringSpan(s).as_bytes())
-        var span = buf.span()
-        var positions = List[UInt32]()
-        structural_index[True](span.unsafe_ptr(), len(span), positions)
-        keep(positions)
-
-    b.iter(do)
-
-
-def benchmark_document_parse(mut b: Bencher, s: String) raises:
-    b.iter(lambda () raises {imm s}: keep(from_json[Document](s)))
-
-
 def benchmark_batch_parse(mut b: Bencher, docs: List[String]) raises:
     @always_inline
     def do() raises {imm docs}:
         for doc in docs:
             var v = from_json[Value](doc)
             keep(v)
-
-    b.iter(do)
-
-
-def benchmark_batch_document_parse(mut b: Bencher, docs: List[String]) raises:
-    @always_inline
-    def do() raises {imm docs}:
-        for doc in docs:
-            var d = from_json[Document](doc)
-            keep(d)
 
     b.iter(do)
 

@@ -54,5 +54,27 @@ def test_random_runs() raises:
         _check(bytes)
 
 
+def test_eight_digits_with_every_other_byte() raises:
+    """Eight bytes are digits exactly when each one is: every byte value at
+    every position, among digits and among bytes that carry or borrow into
+    the byte above them."""
+    from emberjson._deserialize._parser_helper import (
+        unsafe_is_made_of_eight_digits_fast,
+    )
+
+    for fill in [Byte(0x30), Byte(0x39), Byte(0x2F), Byte(0x3A), Byte(0xFF)]:
+        for at in range(8):
+            for b in range(256):
+                var bytes = Array[Byte, 8](fill=fill)
+                bytes[at] = Byte(b)
+                var want = True
+                for k in range(8):
+                    want = want and Byte(0x30) <= bytes[k] <= Byte(0x39)
+                assert_equal(
+                    unsafe_is_made_of_eight_digits_fast(bytes.unsafe_ptr()),
+                    want,
+                )
+
+
 def main() raises:
     TestSuite.discover_tests[__functions_in_module()]().run()

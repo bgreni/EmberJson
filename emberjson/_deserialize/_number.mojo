@@ -1,15 +1,17 @@
 """The one JSON number parser.
 
-Every number reader -- the `Value` and `Document` parsers and the
-reflection deserializer -- is built from the scanners and conversions here,
+Every number reader -- the `Value` parser and the reflection
+deserializer -- is built from the scanners and conversions here,
 so they accept, reject and round exactly the same tokens:
 
 - `scan_number` scans the whole grammar into `NumberParts`, and
   `number_to_int` / `number_to_float64` convert those.
 - `parse_int`, `parse_float64` and the untyped `parse_raw_number` are the
   fast paths. Their `try_` halves scan the common shape inline (at most 19
-  digits, no exponent) with the pieces `scan_number` is made of; anything
-  else goes to an out-of-line `scan_number` restarted from the number's
+  digits, no exponent) with the pieces `scan_number` is made of (and an
+  integer of fewer than 8 digits on its own, digit by digit).
+  `try_parse_float64` also reads an exponent, out of line, on from where it
+  starts; anything else goes to an out-of-line `scan_number` restarted from the number's
   first byte. The paths meet only in their result, never in `NumberParts`,
   so the inline conversion keeps what the compiler knows about the common
   shape (a float's power is minus its fraction digits), and the element
@@ -17,16 +19,16 @@ so they accept, reject and round exactly the same tokens:
 
 Callers differ only in parameters that never change what is accepted:
 `unchecked` (whether 16 bytes past any byte of the number are known to be
-readable -- a `PaddedBuffer`, or the structural index -- or every wide read
-must first check the distance to end-of-input), and how digits are read,
+readable -- a `PaddedBuffer`, or the reflection cursor's `num_safe` bound --
+or every wide read must first check the distance to end-of-input), and how
+digits are read,
 which was measured per caller.
 """
 
 from std.bit import count_leading_zeros, count_trailing_zeros
-from std.memory.unsafe import bitcast
 from std.builtin.dtype import _uint_type_of_width
 from std.sys.info import bit_width_of, CompilationTarget
-from std.sys.intrinsics import unlikely, likely
+from std.sys.intrinsics import assume, unlikely, likely
 
 from emberjson.constants import `-`, `+`, `0`, `1`, `9`, `.`
 from emberjson.utils import BytePtr, CheckedPointer, lut, select, StackArray
@@ -80,23 +82,18 @@ def _gen_number_end_table(out t: StackArray[Bool, 256]):
 
 comptime _NUMBER_END: StackArray[Bool, 256] = _gen_number_end_table()
 """Bytes after which the `try_` fast paths settle a number inline: those that end a scalar token, and NUL for end of input. Anything
-else -- `.`, an exponent, a stray byte -- goes to the general scan, which
-decides between a fraction, an error, and a token the caller's grammar
+else -- `.`, an exponent (but for `try_parse_float64`, which reads it
+itself), a stray byte -- goes to the general scan, which decides between a fraction, an error, and a token the caller's grammar
 will reject."""
 
 
-@fieldwise_init
-struct RawNumber(TrivialRegisterPassable):
-    """A parsed JSON number as kind + raw 64-bit payload, decoupled from
-    `Value` so non-DOM consumers (the tape builder) can share the number
-    grammar without materializing a variant."""
+union RawNumber(TrivialRegisterPassable):
+    """A parsed JSON number, decoupled from `Value` so the number grammar
+    does not materialize one."""
 
-    comptime INT64: Byte = 0
-    comptime UINT64: Byte = 1
-    comptime FLOAT64: Byte = 2
-
-    var kind: Byte
-    var bits: UInt64
+    case int(Int64)
+    case uint(UInt64)
+    case float(Float64)
 
 
 @fieldwise_init
@@ -131,7 +128,7 @@ struct NumberParts[origin: ImmOrigin](TrivialRegisterPassable):
 
 @always_inline
 def ingest_digits[
-    unchecked: Bool, sse: Bool = SSE_DIGITS
+    unchecked: Bool, sse: Bool = SSE_DIGITS, four: Bool = True
 ](mut p: CheckedPointer, mut i: UInt64):
     """Consumes the run of digits at `p` into `i`, which wraps past 19
     digits (callers count them).
@@ -141,6 +138,10 @@ def ingest_digits[
             wide reads need no distance check.
         sse: Read with `unsafe_parse_digit_run16` rather than SWAR probes.
             Only speed differs; see `SSE_DIGITS`.
+        four: Take the SWAR scan's 4-digit step. It compiles to a
+            branchless block, so a run it does not help pays for it all
+            the same: an integer part does without it, a fraction keeps
+            it. Only speed differs.
     """
     comptime if sse:
         # The interpreter cannot run the SSE intrinsics; comptime parses
@@ -165,9 +166,12 @@ def ingest_digits[
     ):
         i = i * 100_000_000 + unsafe_parse_eight_digits(p.p)
         p += 8
-    if (unchecked or p.dist() >= 4) and unsafe_is_made_of_four_digits_fast(p.p):
-        i = i * 10_000 + unsafe_parse_four_digits(p.p)
-        p += 4
+    comptime if four:
+        if (unchecked or p.dist() >= 4) and unsafe_is_made_of_four_digits_fast(
+            p.p
+        ):
+            i = i * 10_000 + unsafe_parse_four_digits(p.p)
+            p += 4
     while parse_digit[unchecked](p, i):
         p += 1
 
@@ -179,7 +183,7 @@ def skip_digits[unchecked: Bool](mut p: CheckedPointer):
 
     A number's runs are short (citm's are 1-13 digits), so the first 16
     digits are tested one at a time, where a vector scan's fixed cost would
-    not amortize; longer runs continue 16 at a time. Measured on citm's
+    not amortize; longer runs continue `SIMD8_WIDTH` at a time. Measured on citm's
     `Lazy` captures (Zen 2): out of line, within 1% of the validator's old
     byte walk; inlined, 9% slower; `ingest_digits` (SSE), 3% slower.
 
@@ -241,7 +245,7 @@ def _scan_integer_part[
     comptime if validate_only:
         skip_digits[unchecked](p)
     elif wide:
-        ingest_digits[unchecked, sse](p, i)
+        ingest_digits[unchecked, sse, four=False](p, i)
     else:
         while parse_digit[unchecked](p, i):
             p += 1
@@ -346,7 +350,7 @@ def scan_number[
 
 
 # ===----------------------------------------------------------------------===#
-# Untyped numbers (`Value`, `Document`)
+# Untyped numbers (`Value`)
 # ===----------------------------------------------------------------------===#
 
 
@@ -358,7 +362,7 @@ def parse_raw_number[
     Float64: `try_parse_raw_number` inline, anything else rescanned out of
     line."""
     var start = p.p
-    var r = RawNumber(0, 0)
+    var r = RawNumber.uint(0)
     if likely(try_parse_raw_number[unchecked](p, r)):
         return r
     var g = _parse_raw_number_general[unchecked](
@@ -378,9 +382,8 @@ def try_parse_raw_number[
     exponent: stores the number in `r`. False otherwise, as `try_parse_int`
     returns it.
 
-    The integer part is read with SWAR rather than SSE even on x86: the
-    tape builder's loop has the registers for it, and it was measured
-    faster there.
+    The integer part is read with SWAR rather than SSE even on x86, where
+    it was measured faster for this reader.
     """
     var c0 = p.unsafe_get()
     if unlikely(not (isdigit(c0) or c0 == `-`)):
@@ -394,18 +397,18 @@ def try_parse_raw_number[
     if n.is_float:
         # `i` is exact, and the power is minus the fraction digits.
         var f = compute_float64[fraction_power=True](n.exponent, n.i, n.neg)
-        r = RawNumber(RawNumber.FLOAT64, bitcast[DType.uint64](f))
+        r = RawNumber.float(f)
         return True
     comptime MIN_ABS = UInt64(1) << 63
     if n.neg:
         # Past Int64.min it is a Float64, which the general scan builds.
         if unlikely(n.i > MIN_ABS):
             return False
-        r = RawNumber(RawNumber.INT64, ~n.i + 1)
+        r = RawNumber.int(Int64(~n.i + 1))
+    elif n.i >= MIN_ABS:
+        r = RawNumber.uint(n.i)
     else:
-        r = RawNumber(
-            select(n.i >= MIN_ABS, RawNumber.UINT64, RawNumber.INT64), n.i
-        )
+        r = RawNumber.int(Int64(n.i))
     return True
 
 
@@ -419,8 +422,7 @@ def _parse_raw_number_general[
         raise plus_sign()
     var n = scan_number[unchecked](p)
     if n.is_float:
-        var f = number_to_float64(n, p.end)
-        return RawNumber(RawNumber.FLOAT64, bitcast[DType.uint64](f)), p
+        return RawNumber.float(number_to_float64(n, p.end)), p
 
     # `n.i` is exact up to 19 digits. At 20, a positive number starting
     # with `1` lies in [10^19, 2*10^19): below 2^64 it is exactly `i`,
@@ -437,11 +439,10 @@ def _parse_raw_number_general[
     if unlikely(overflow):
         # R2: an integer literal outside Int64/UInt64 is a Float64, the
         # same result `List[Float64]` already produces; only ±Inf raises.
-        var f = number_to_float64(n, p.end)
-        return RawNumber(RawNumber.FLOAT64, bitcast[DType.uint64](f)), p
+        return RawNumber.float(number_to_float64(n, p.end)), p
     if not n.neg and n.i > SIGNED_OVERFLOW:
-        return RawNumber(RawNumber.UINT64, n.i), p
-    return RawNumber(RawNumber.INT64, select(n.neg, ~n.i + 1, n.i)), p
+        return RawNumber.uint(n.i), p
+    return RawNumber.int(Int64(select(n.neg, ~n.i + 1, n.i))), p
 
 
 # ===----------------------------------------------------------------------===#
@@ -474,11 +475,12 @@ def try_parse_int[
     mut p: CheckedPointer[origin], mut v: Scalar[DT]
 ) raises DeserializationError -> Bool:
     """`parse_int` for the common shape, digits alone: stores the value in
-    `v`. False, with `p` somewhere inside the number, when `p` is not on
-    `-` or a digit, past 19 digits, or when anything but a `_NUMBER_END`
-    byte follows the digits. Makes no calls, so a caller that inlines it
-    can keep its own state in registers and handle False on one cold
-    path.
+    `v`. False, with `p` somewhere inside the number, for anything else:
+    no digit at `p` (after a `-`), a leading zero, more than 19 digits, or
+    anything but a `_NUMBER_END` byte after the digits. It raises only for
+    a value outside `DT`, and makes no calls, so a caller that inlines it
+    can keep its own state in registers and handle False on one cold path:
+    the general scan, which raises what is malformed.
 
     Parameters:
         DT: The integer type to produce.
@@ -488,16 +490,67 @@ def try_parse_int[
             True then also means the byte after it ends the token.
     """
     comptime END = _NUMBER_END if nul_ends else _TOKEN_END_OK
+    var start = p.p
     var c0 = p.unsafe_get()
-    if unlikely(not (isdigit(c0) or c0 == `-`)):
+    var neg = c0 == `-`
+    var digits = p
+    digits += Int(neg)
+    # x86 keeps the one path below until this one is measured there: see
+    # `SSE_DIGITS`.
+    comptime if not SSE_DIGITS:
+        if (
+            unchecked or digits.dist() >= 8
+        ) and not unsafe_is_made_of_eight_digits_fast(digits.p):
+            # Fewer than 8 digits, and the byte that ends them is among
+            # the 8 read: nothing to count, and (the `assume`) no `DT` of
+            # 32 bits or more to overflow. They are read from the byte
+            # after `c0` whichever it is, the `-` or the first digit, so
+            # that where the number ends, and the next token starts, does
+            # not wait for `c0` to load: in a list of short integers that
+            # wait is most of the time between two of them.
+            p += 1
+            var i = c0.cast[DType.uint64]() - 48
+            var d = _digit_at(p)
+            if unlikely(neg):
+                # After the `-`: a digit, and none after a 0.
+                if d > 9 or (d == 0 and _digit_at(p + 1) <= 9):
+                    return False
+                i = 0
+            elif unlikely(i > 9):
+                return False
+            elif unlikely(i == 0):
+                if d <= 9:
+                    return False
+            while d <= 9:
+                i = i * 10 + d
+                p += 1
+                d = _digit_at(p)
+            if unlikely(not lut[END](Int(p.unsafe_get()))):
+                return False
+            assume(i < 10_000_000)
+            comptime acc = _uint_type_of_width[max(bit_width_of[DT](), 64)]()
+            v = magnitude_to_int[DT](i.cast[acc](), neg)
+            return True
+    p = digits
+    var i: UInt64 = 0
+    ingest_digits[unchecked, SSE_DIGITS, four=False](p, i)
+    var count = ptr_dist(digits.p, p.p)
+    # One test for all that is rare; a lone `0` is the only one of them
+    # read here.
+    if unlikely(UInt(count - 1) >= 19 or digits.unsafe_get() == `0`):
+        if count != 1:
+            return False
+    if unlikely(not lut[END](Int(at_or_nul[unchecked](p)))):
         return False
-    var n = _scan_integer_part[unchecked, wide=True, sse=SSE_DIGITS](p)
-    if unlikely(
-        n.digit_count > 19 or not lut[END](Int(at_or_nul[unchecked](p)))
-    ):
-        return False
-    v = number_to_int[DT](n)
+    v = number_to_int[DT](NumberParts(start, i, 0, count, neg, False))
     return True
+
+
+@always_inline
+def _digit_at(p: CheckedPointer) -> UInt64:
+    """The value of the digit at `p`, which is readable; above 9 for any
+    other byte."""
+    return p.unsafe_get().cast[DType.uint64]() - 48
 
 
 @no_inline
@@ -531,15 +584,26 @@ def number_to_int[
     else:
         mag = _long_magnitude[acc](n.digits(), n.digit_count)
 
+    return magnitude_to_int[DT](mag, n.neg)
+
+
+@always_inline
+def magnitude_to_int[
+    acc: DType, //, DT: DType
+](mag: Scalar[acc], neg: Bool) raises DeserializationError -> Scalar[DT]:
+    """`mag`, or `-mag` if `neg`, as a `DT`; `TypeMismatch` outside its
+    range, which `-0` never is. `acc` is unsigned and no narrower than
+    `DT`."""
+    comptime assert bit_width_of[acc]() >= bit_width_of[DT]()
     comptime if DT.is_signed():
         # A negative value may reach one past `MAX`: `MIN`'s magnitude.
-        if unlikely(mag > Scalar[DT].max.cast[acc]() + Scalar[acc](Int(n.neg))):
+        if unlikely(mag > Scalar[DT].max.cast[acc]() + Scalar[acc](Int(neg))):
             raise int_overflow()
-        return select(n.neg, ~mag + 1, mag).cast[DT]()
+        return select(neg, ~mag + 1, mag).cast[DT]()
     else:
         if unlikely(mag > Scalar[DT].max.cast[acc]()):
             raise int_overflow()
-        if unlikely(n.neg):
+        if unlikely(neg and mag != 0):
             raise found_negative()
         return mag.cast[DT]()
 
@@ -590,8 +654,8 @@ def try_parse_float64[
 ](
     mut p: CheckedPointer[origin], mut v: Float64
 ) raises DeserializationError -> Bool:
-    """`parse_float64` for the common shape, no exponent and at most 19
-    digits: stores the value in `v`. False otherwise, as `try_parse_int`
+    """`parse_float64` for a number of at most 19 digits, its exponent read
+    out of line: stores the value in `v`. False otherwise, as `try_parse_int`
     returns it (which also describes the parameters)."""
     comptime END = _NUMBER_END if nul_ends else _TOKEN_END_OK
     var c0 = p.unsafe_get()
@@ -602,10 +666,39 @@ def try_parse_float64[
     if unlikely(
         n.digit_count > 19 or not lut[END](Int(at_or_nul[unchecked](p)))
     ):
-        return False
+        # An exponent: read on from it, with the digits already in `n`.
+        if n.digit_count > 19 or not is_exp_char(at_or_nul[unchecked](p)):
+            return False
+        var exponent = _exponent_at[unchecked](p, n.exponent)
+        p += exponent[1]
+        if not lut[END](Int(at_or_nul[unchecked](p))):
+            return False
+        v = _scale_float64(exponent[0], n.i, n.neg)
+        return True
     # `i` is exact, and the power is minus the fraction digits: [-19, 0].
     v = compute_float64[fraction_power=True](n.exponent, n.i, n.neg)
     return True
+
+
+@no_inline
+def _exponent_at[
+    origin: ImmOrigin, //, unchecked: Bool
+](
+    var p: CheckedPointer[origin], exponent: Int64
+) raises DeserializationError -> Tuple[Int64, Int]:
+    """`exponent` plus the `e...` at `p`, and the bytes that takes."""
+    var start = p.p
+    var n = NumberParts(start, 0, exponent, 0, False, True)
+    _scan_exponent[unchecked](p, n)
+    return n.exponent, ptr_dist(start, p.p)
+
+
+@no_inline
+def _scale_float64(
+    power: Int64, i: UInt64, negative: Bool
+) raises DeserializationError -> Float64:
+    """`compute_float64`, out of line."""
+    return compute_float64(power, i, negative)
 
 
 @no_inline

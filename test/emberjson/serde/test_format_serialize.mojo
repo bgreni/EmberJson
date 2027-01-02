@@ -218,14 +218,14 @@ def test_pretty_nested_empty_array() raises:
 # Output-buffering regression (Task 10): `to_json` used to write
 # every token straight into the destination `String` with no batching,
 # which was correct but ~3-5x slower than routing through
-# `std.format._utils._WriteBufferStack` (see `emberjson.utils.write`'s
+# `std.format._utils._FlushingWriteBuffer` (see `emberjson.utils.write`'s
 # equivalent pattern). Restoring the buffering risks silent truncation if
 # the final `flush()` is dropped or misplaced, so this exercises an output
 # large enough (> the buffer's default 4096-byte capacity) to force several
 # internal overflow-triggered flushes plus the terminal one, and checks the
 # result byte-for-byte against an independently constructed reference
-# string built with plain `String` concatenation (no `_WriteBufferStack`
-# involved).
+# string built with plain `String` concatenation (no
+# `_FlushingWriteBuffer` involved).
 # ===========================================================================
 
 

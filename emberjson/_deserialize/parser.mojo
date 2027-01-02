@@ -6,7 +6,6 @@ from emberjson.utils import (
     PAD_INPUT_THRESHOLD,
     to_string,
     is_space,
-    StackArray,
 )
 from std.math import isinf
 from emberjson.simd import SIMD8_WIDTH, SIMD8xT
@@ -24,7 +23,6 @@ from ._parser_helper import (
     is_numerical_component,
     get_non_space_bits,
     ptr_dist,
-    is_exp_char,
     pack_into_integer,
     isdigit,
     check_escapes,
@@ -36,7 +34,6 @@ from ._errors import (
     invalid_value,
     after_value,
     expected_separator,
-    expected_token,
     trailing_comma,
     expected_key,
     expected_colon,
@@ -46,10 +43,11 @@ from ._errors import (
     bad_literal,
     control_character,
     invalid_escape,
-    invalid_hex_escape,
     found_float,
     float_overflow,
+    invalid_utf8,
 )
+from emberjson._utf8 import is_valid_utf8
 from std.memory.unsafe import bitcast
 from .slow_float_parse import from_chars_slow
 from ._number import (
@@ -74,10 +72,6 @@ from emberjson.constants import (
     acceptable_escapes,
     `\\`,
     `-`,
-    `+`,
-    `0`,
-    `9`,
-    `.`,
     ` `,
 )
 from std.utils.numerics import FPUtils
@@ -89,14 +83,6 @@ from emberserde.error import DeserializationError
 # https://github.com/bytedance/sonic-cpp
 # https://github.com/simdjson/simdjson
 #######################################################
-
-
-comptime _WS_PEEL = 1
-"""Scalar whitespace bytes peeled before falling back to the SIMD scan.
-
-Tuned on citm (M3): 0 -> 0.859ms, 1 -> 0.684ms, 2 -> 0.690ms, 4 -> 0.699ms,
-8 -> 0.713ms. One byte catches the single space after ":" (34% of citm's
-whitespace runs) while costing longer indent runs almost nothing."""
 
 
 struct StrictOptions(Defaultable, Equatable, TrivialRegisterPassable):
@@ -127,24 +113,25 @@ struct ParseOptions(Equatable, TrivialRegisterPassable):
     """JSON parsing options.
 
     Fields:
-        ignore_unicode: Keep `\\u` escapes as their raw six-character text
-            instead of decoding them (a small speed-up for trusted input).
-            Escapes are NOT validated under this flag (`\\u12G4` is stored
-            as-is), and a value parsed this way does not round-trip:
+        ignore_unicode: Keep every escape (`\\n`, `\\u0041`) as its raw text
+            instead of decoding it (a small speed-up for trusted input).
+            `\\u` digits are NOT validated under this flag (`\\u12G4` is
+            stored as-is), and a value parsed this way does not round-trip:
             `to_json` re-escapes the backslash.
         strict_mode: Flags to control strictness of parsing.
-        validate_utf8: Validate that the whole input is well-formed UTF-8
-            (RFC 3629) before parsing, as the JSON spec requires. On by
-            default; the check runs at 20-30 GB/s (with an ASCII fast
-            path) and typically costs 2-4% of a parse. Set False to skip
-            it for trusted input.
+        validate_utf8: Validate that the input is well-formed UTF-8 (RFC
+            3629), as the JSON spec requires. On by default. `Value` and
+            `parse_pointer` check the whole input before parsing, at 20-30
+            GB/s (with an ASCII fast path), typically 2-4% of a parse; a
+            typed parse checks each string that holds a non-ASCII byte as
+            it reads it, and the whole span of a `Value` field or a `Lazy`
+            array/object capture. Set False to skip it for trusted input.
         max_depth: The deepest nesting of arrays and objects combined that
-            any parser accepts (the root container is level 1). Deeper
-            input raises `DeserializationError("Exceeded maximum nesting
+            `from_json` accepts (the root container is level 1);
+            `parse_pointer` counts only from its target. Deeper input raises `DeserializationError("Exceeded maximum nesting
             depth", InvalidValue)`. It exists to protect the stack: the
-            `Value` and reflection parsers recurse once per level, and the
-            `Document` builder reserves a 16-byte scope per level up front.
-            Must be positive (a compile-time error otherwise).
+            `Value` and reflection parsers recurse once per level. Must be
+            positive (a compile-time error otherwise).
     """
 
     var ignore_unicode: Bool
@@ -181,14 +168,8 @@ struct ParseOptions(Equatable, TrivialRegisterPassable):
         return res
 
     def _utf8_validated(self) -> Self:
-        # Defence-in-depth, not the enforcing mechanism: `validate_utf8` is
-        # only read by `from_json` (which sets this flag) and by
-        # `parse_pointer` (an unrelated entry point `from_json` never
-        # reaches), so clearing it here prevents no double-check today.
-        # The real guarantee is structural: `from_json` is the sole caller
-        # of the root helpers, and it runs the UTF-8 check exactly once,
-        # before dispatching to them. Mirrors `_padded()`: a comptime-only
-        # options transform, never something user code constructs directly.
+        # For a `Parser` over bytes whose UTF-8 is already settled: checked
+        # whole before the parse, or not to be checked.
         var res = self
         res.validate_utf8 = False
         return res
@@ -310,14 +291,6 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
             return self.bytes_remaining() >= SIMD8_WIDTH
 
     @always_inline
-    def pos(self) -> Int:
-        return self.size - (self.size - self.data.dist())
-
-    @always_inline
-    def peek(self) raises DeserializationError -> Byte:
-        return self.data[]
-
-    @always_inline
     def cur(self) raises DeserializationError -> Byte:
         """The byte at the current position. In padded mode reads at or past
         end-of-input return the NUL padding (which no token accepts, so every
@@ -338,7 +311,7 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
             raise self.trailing_error()
 
     # The errors below are for failure branches the byte walk shares with
-    # the `Document` builder; each decides between the end of input and the
+    # the reflection cursor; each decides between the end of input and the
     # byte at the cursor, then raises the shared `_errors` constructor.
 
     @no_inline
@@ -466,7 +439,8 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
                 # Strict mode rejects duplicate keys outright. In lenient mode
                 # (`ALLOW_DUPLICATE_KEYS`), duplicates collapse with
                 # last-write-wins semantics — matching how dict literals and
-                # `__setitem__` behave, and what RFC 8259 recommends.
+                # `__setitem__` behave, and what RFC 8259
+                # notes many parsers do.
                 obj._append_for_parse[
                     StrictOptions.ALLOW_DUPLICATE_KEYS
                     in Self.options.strict_mode
@@ -557,16 +531,15 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
         """Validates the string at the cursor (which sits on its opening
         quote) and leaves the cursor past the closing quote.
 
-        Decoding is the caller's: `read_string` materializes a `String`,
-        the tape builders write straight into their arena.
+        Decoding is the caller's (`read_string` materializes a `String`).
         """
         self.data += 1
         var start = self.data.p
         var found_escaped = False
         var first_escape = 0
 
-        # compile time interpreter is incompatible with the SIMD accelerated
-        # path, so fallback to the serial implementation
+        # Fewer bytes left than a full chunk (unpadded input only): scan
+        # serially.
         if not self.can_load_chunk():
             while likely(self.has_more()):
                 if self.data[] == `"`:
@@ -640,6 +613,16 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
 
     def read_string(mut self, out s: String) raises DeserializationError:
         var scan = self.scan_string()
+        # Decoding escapes builds a `String`, which must be UTF-8: where
+        # no pass over the input has checked that, it is checked here.
+        comptime if Self.options.validate_utf8:
+            if scan.found_escaped and not is_valid_utf8(
+                Span(
+                    unsafe_ptr=scan.start,
+                    length=ptr_dist(scan.start, scan.end),
+                )
+            ):
+                raise invalid_utf8()
         s = copy_to_string[Self.options.ignore_unicode](
             scan.start, scan.end, scan.found_escaped, scan.first_escape
         )
@@ -655,8 +638,7 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
                 return
         self.data += 1
 
-        # compile time interpreter is incompatible with the SIMD accelerated
-        # path, so fallback to the serial implementation
+        # Whole chunks while they can be loaded, then the rest serially.
         while self.can_load_chunk():
             var chunk = self.load_chunk()
             var nonspace = get_non_space_bits(chunk)
@@ -671,13 +653,13 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
 
     @always_inline
     def parse_number(mut self, out v: Value) raises DeserializationError:
-        var r = self._parse_number_raw()
-        if r.kind == RawNumber.FLOAT64:
-            v = bitcast[DType.float64](r.bits)
-        elif r.kind == RawNumber.UINT64:
-            v = r.bits
-        else:
-            v = bitcast[DType.int64](r.bits)
+        match self._parse_number_raw():
+            case .float(f):
+                v = f
+            case .uint(u):
+                v = u
+            case .int(i):
+                v = i
 
     @always_inline
     def _parse_number_raw(
@@ -686,42 +668,6 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
         var p = self.data
         r = parse_raw_number[Self.options._assume_padded](p)
         self.data = p
-
-    def expect(mut self, expected: Byte) raises DeserializationError:
-        """Grammar-only token check (`:`, `,`, and the closing brackets).
-
-        A byte that is not the one the grammar requires here is always
-        malformed JSON -- there is no "value of the wrong type" reading of
-        a missing separator -- so this never consults the shape test. Use
-        `expect_open` for the `[`/`{` that stand at a value position.
-        """
-        self.skip_whitespace()
-        if unlikely(not self.has_more() or self.cur() != expected):
-            if not self.has_more():
-                raise unexpected_eof()
-            if expected == `:`:
-                raise expected_colon(self.cur())
-            raise expected_token(expected, self.cur())
-        self.data += 1
-        self.skip_whitespace()
-
-    def expect_open(mut self, expected: Byte) raises DeserializationError:
-        """`expect` for the `[` or `{` that opens a value.
-
-        Unlike a separator, a container opener sits where a whole JSON
-        value is expected, so a different *complete* value opener at the
-        cursor is a shape disagreement (`TypeMismatch`), not a grammar
-        one. Anything else -- EOF, a truncated keyword, a stray byte --
-        stays `InvalidValue`. The test only runs on the failure path.
-        """
-        self.skip_whitespace()
-        if unlikely(not self.has_more() or self.cur() != expected):
-            raise self.shape_error(
-                StaticString("an array") if expected
-                == `[` else StaticString("an object")
-            )
-        self.data += 1
-        self.skip_whitespace()
 
     @always_inline
     def _expect_number_opener(self) raises DeserializationError:
@@ -760,7 +706,7 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
             unchecked: The caller guarantees the number's scalar run ends
                 inside the buffer (a non-number byte follows it) and that
                 16 bytes past any byte of the run are readable -- the
-                indexed deserializer knows both from the structural index.
+                reflection cursor knows both from its `num_safe` bound.
                 The digit loops then read without bounds checks, exactly
                 as they do over a `PaddedBuffer`.
         """
@@ -840,67 +786,6 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
             raise bad_literal("null", String(to_string(w)))
         self.data += 4
 
-    def expect_string(mut self, out s: String) raises DeserializationError:
-        """The string entry point the reflection deserializer calls.
-
-        Positions the cursor itself (unlike `read_string`, whose other
-        callers have already validated the opening quote) and applies the
-        shape rule on failure.
-        """
-        self.skip_whitespace()
-        if unlikely(not self.has_more() or self.cur() != `"`):
-            raise self.shape_error("a string")
-        s = self.read_string()
-
-    def expect_value_bytes(
-        mut self,
-    ) raises DeserializationError -> Span[Byte, Self.origin]:
-        return self._expect_validated_bytes()
-
-    def skip_value(mut self) raises DeserializationError:
-        _ = self.expect_value_bytes()
-
-    @always_inline
-    def _skip_ws(mut self) raises DeserializationError:
-        """Whitespace skip tuned for the token-dense validating walk.
-
-        Three measured facts drive the shape of this (M3, citm):
-
-        1. Every byte that can legally start a JSON token is > 0x20, so a
-           single compare rejects whitespace. `is_space`'s four-way
-           short-circuit chain is paid on every call, and most calls (~3 of the
-           4 per token) sit on a non-space byte. Bytes <= 0x20 that are not
-           whitespace are control characters, which are illegal here anyway --
-           we return and let the dispatcher raise.
-        2. The SIMD scan costs a flat ~6.6ns per *call* regardless of run
-           length -- it is a serial load -> compare -> pack_bits -> ctz ->
-           dependent-load chain with nothing to overlap it. Scalar runs
-           ~0.33ns/byte. So scalar wins outright below ~16 bytes, and 34% of
-           citm's whitespace runs are the single space after ':'.
-        3. Long runs (pretty-printed indentation) still favour SIMD, so peel
-           scalar first and fall through only when the run keeps going.
-        """
-        if not self.has_more() or self.data[] > ` `:
-            return
-        if not is_space(self.data[]):
-            return
-        self.data += 1
-
-        comptime for _ in range(_WS_PEEL):
-            if not self.has_more() or not is_space(self.data[]):
-                return
-            self.data += 1
-
-        while self.can_load_chunk():
-            var nonspace = get_non_space_bits(self.data.unsafe_load_chunk())
-            if nonspace != 0:
-                self.data += count_trailing_zeros(nonspace)
-                return
-            self.data += SIMD8_WIDTH
-
-        while self.has_more() and is_space(self.data[]):
-            self.data += 1
-
     @always_inline
     def _expect_literal(mut self) raises DeserializationError:
         """Bounds-checked `true`/`false`/`null`. Unlike a fixed 4/5 byte bump
@@ -927,139 +812,6 @@ struct Parser[origin: ImmOrigin, options: ParseOptions = ParseOptions()]:
             if unlikely(n.is_float):
                 raise found_float()
         self.data = p
-
-    @always_inline
-    def _expect_key_and_colon(mut self) raises DeserializationError:
-        """Consume `"key" :` at the head of an object member."""
-        self._skip_ws()
-        if unlikely(not self.has_more() or self.data[] != `"`):
-            raise self.key_error()
-        _ = self.expect_string_bytes()
-        self._skip_ws()
-        if unlikely(not self.has_more() or self.data[] != `:`):
-            raise self.colon_error()
-        self.data += 1
-
-    def _expect_validated_bytes(
-        mut self,
-    ) raises DeserializationError -> Span[Byte, Self.origin]:
-        """Consume exactly one JSON value and return the bytes spanning it.
-
-        This is a full grammar check that stops short of materializing
-        anything: no allocation, no unescaping, no float conversion. It is the
-        `serde_json` `ignore_value` contract, and it is what makes `Lazy` safe
-        to re-emit verbatim in `write_json`. A cheaper bracket-counting skip
-        would accept mismatched brackets, missing commas, bare `nope` and
-        `1.2.3`, and hand those straight back out.
-
-        Iterative rather than recursive, with one bit per open level: set
-        for an object, so the closing byte each level expects is known,
-        which is what makes `{"a": [1,2}` an error rather than a shrug. It
-        is held to `options.max_depth`, counted from `depth`, so a value is
-        equally deep whether it is skipped, captured or materialized, and
-        that bound sizes the bit stack (128 bytes at the default depth).
-        """
-        self._skip_ws()
-        var start = self.data
-        comptime WORDS = max(1, (Self.options.max_depth + 63) // 64)
-        var objects = StackArray[UInt64, WORDS](fill=0)
-        var open = 0
-
-        @always_inline
-        def push(is_object: Bool) {mut objects, mut open}:
-            var bit = UInt64(1) << UInt64(open & 63)
-            if is_object:
-                objects.unsafe_get(open >> 6) |= bit
-            else:
-                objects.unsafe_get(open >> 6) &= ~bit
-            open += 1
-
-        @always_inline
-        def closer() {imm objects, imm open} -> Byte:
-            var top = open - 1
-            if (objects.unsafe_get(top >> 6) >> UInt64(top & 63)) & 1:
-                return `}`
-            return `]`
-
-        while True:
-            self._skip_ws()
-            if unlikely(not self.has_more()):
-                raise unexpected_eof()
-
-            # --- consume one value ------------------------------------------
-            var b = self.data[]
-            if b == `"`:
-                _ = self.expect_string_bytes()
-            elif b == `-` or isdigit(b) or b == `+`:
-                self._validate_number()
-            elif b == `t` or b == `f` or b == `n`:
-                self._expect_literal()
-            elif b == `{`:
-                if unlikely(self.depth + open >= Self.options.max_depth):
-                    raise too_deep()
-                self.data += 1
-                self._skip_ws()
-                if unlikely(not self.has_more()):
-                    raise unexpected_eof()
-                if self.data[] == `}`:
-                    self.data += 1
-                else:
-                    push(True)
-                    self._expect_key_and_colon()
-                    continue
-            elif b == `[`:
-                if unlikely(self.depth + open >= Self.options.max_depth):
-                    raise too_deep()
-                self.data += 1
-                self._skip_ws()
-                if unlikely(not self.has_more()):
-                    raise unexpected_eof()
-                if self.data[] == `]`:
-                    self.data += 1
-                else:
-                    push(False)
-                    continue
-            else:
-                raise invalid_value(b)
-
-            # --- a value completed: close out every container it finished ----
-            while True:
-                if open == 0:
-                    return Span(
-                        unsafe_ptr=start.p,
-                        length=ptr_dist(start.p, self.data.p),
-                    )
-
-                self._skip_ws()
-                if unlikely(not self.has_more()):
-                    raise unexpected_eof()
-
-                var close = closer()
-                var c = self.data[]
-                if c == close:
-                    self.data += 1
-                    open -= 1
-                    continue
-
-                if unlikely(c != `,`):
-                    raise self.separator_error(close)
-
-                self.data += 1
-                self._skip_ws()
-                if self.has_more() and self.data[] == close:
-                    comptime if (
-                        StrictOptions.ALLOW_TRAILING_COMMA
-                        in Self.options.strict_mode
-                    ):
-                        self.data += 1
-                        open -= 1
-                        continue
-                    else:
-                        raise trailing_comma()
-
-                if close == `}`:
-                    self._expect_key_and_colon()
-                break
 
     def expect_string_bytes(
         mut self,
@@ -1109,11 +861,11 @@ def parse_root[
     `InvalidValue` by a blanket re-wrap.
     """
     if len(s) < PAD_INPUT_THRESHOLD:
-        var p = Parser[options=options](s)
+        var p = Parser[options=options._utf8_validated()](s)
         j = p.parse()
     else:
         var buf = PaddedBuffer(s)
-        var p = Parser[options=options._padded()](padded=buf)
+        var p = Parser[options=options._utf8_validated()._padded()](padded=buf)
         j = p.parse()
 
 

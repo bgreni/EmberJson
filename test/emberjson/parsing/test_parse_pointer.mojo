@@ -74,6 +74,36 @@ def test_errors() raises:
     assert_true(Bool(try_parse_pointer(DOC, "/n")))
 
 
+def _message(doc: String, path: String) -> String:
+    try:
+        _ = parse_pointer(doc, path)
+    except e:
+        return e.message
+    return "accepted"
+
+
+def test_traversed_keys_and_separators_are_checked() raises:
+    # A key matches whole, not by its first bytes.
+    assert_equal(parse_pointer('{"abc":1,"ab":2}', "/ab"), 2)
+    assert_equal(parse_pointer('{"ab":1,"abc":2}', "/abc"), 2)
+    # What stands between the members passed on the way is checked.
+    assert_equal(
+        _message('{"a" 1}', "/a"),
+        "Expected ':' after an object key, received: '1'",
+    )
+    assert_equal(
+        _message('{a":1}', "/"), "Expected an object key string, received: 'a'"
+    )
+    assert_equal(_message("[1:2]", "/1"), "Expected ',' or ']', received: ':'")
+    assert_equal(_message("[,1]", "/1"), "Expected ',' or ']', received: '1'")
+    assert_equal(
+        _message('{"a":,"b":1}', "/b"), "Expected ',' or '}', received: '\"'"
+    )
+    # An array that ends before the index, empty or not.
+    assert_equal(_message("[]", "/0"), "Index out of bounds")
+    assert_equal(_message("[1,2]", "/5"), "Index out of bounds")
+
+
 def test_off_path_contract() raises:
     # Bytes that are only skipped over are not grammar-validated: this is
     # the documented contract of partial access. Both siblings before and
@@ -87,6 +117,32 @@ def test_off_path_contract() raises:
     # Structural sanity of skipped regions IS still required.
     with assert_raises():
         _ = parse_pointer('{"bad": [1, {, "good": 1}', "/good")
+
+
+def test_backslash_outside_a_string_is_rejected() raises:
+    # The one thing checked in what is skipped: a backslash outside a
+    # string, which no JSON holds. Honouring it would pair the quotes after
+    # it differently and so move where the skipped value ends.
+    var pad = String(" ") * 40
+    var docs: List[String] = [
+        '{"a":1,"b":"x","c":[1,2,{\\"d":"e"}],"e":{"f":null,"h":1.5e3}}',
+        '{"c":\\1,"e":{"h":1.5e3}}',
+        '{"c":tru\\e,"e":{"h":1.5e3}}',
+        '{"c":[[1,2,3,4,5,6,7,8,9],"abcdefgh",\\"x"],"e":{"h":1.5e3}}',
+    ]
+    for doc in docs:
+        # Short, the bytes are walked one at a time; padded, in chunks.
+        for input in [doc, doc + pad]:
+            with assert_raises(contains="Invalid JSON value"):
+                _ = parse_pointer(input, "/e/h")
+            assert_false(Bool(try_parse_pointer(input, "/e/h")))
+    with assert_raises(contains="Invalid JSON value"):
+        _ = parse_pointer("[\\1, 2]", "/1")
+
+    # Inside a string a backslash is an escape, and hides one byte.
+    assert_equal(parse_pointer('{"a":"x\\"y","b":2}', "/b"), 2)
+    assert_equal(parse_pointer('{"a":["\\\\","]"],"b":2}' + pad, "/b"), 2)
+    assert_equal(parse_pointer('["\\\\", 2]', "/1"), 2)
 
 
 def test_empty_pointer_full_validation() raises:

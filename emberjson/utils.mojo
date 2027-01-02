@@ -167,9 +167,7 @@ struct PaddedBuffer(Movable):
     end of input without bounds checks: NUL is not a digit, not whitespace,
     not a structural character, and is an unescaped control character inside
     strings, so every scan loop terminates within the pad with the same
-    error it would have raised at a checked end-of-input. The layout
-    (round up to 64 bytes + 128-byte pad) also satisfies a future stage-1
-    structural indexer reading whole 64-byte chunks.
+    error it would have raised at a checked end-of-input.
     """
 
     comptime PAD = 128

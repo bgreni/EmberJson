@@ -1,8 +1,8 @@
 """Tests for bugs discovered during a code audit.
 
-Each test documents a specific bug and asserts the *correct* behaviour, so
-the test will fail until the bug is fixed. A short comment above each test
-explains the bug and where it lives.
+Each test covers a specific bug, since fixed, and asserts the *correct*
+behaviour. Unless it says otherwise, the comment above each test describes
+the code as it was before the fix.
 """
 
 from emberjson import (

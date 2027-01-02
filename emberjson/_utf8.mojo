@@ -1,6 +1,6 @@
 """Bulk UTF-8 validation (RFC 3629).
 
-Two layers, following the pattern of `_index/simd_ops.mojo`:
+Three paths:
 
   * A scalar range-check validator that interprets cleanly at compile
     time and doubles as the differential-test reference.
@@ -21,7 +21,7 @@ Two layers, following the pattern of `_index/simd_ops.mojo`:
     kernel is never instantiated there. Instead the ASCII prefix is
     vector-scanned (compare + movemask, which baseline SSE2 has) and the
     remainder handed to the scalar validator, so a pure-ASCII document
-    never touches a scalar loop.
+    never reaches that validator.
 
 The kernel is width-generic: it runs at `KERNEL_WIDTH`, the width at
 which the target actually has a byte shuffle, which is not the same
@@ -39,9 +39,10 @@ from emberjson.simd import (
     SIMD8,
     SIMD8_WIDTH,
 )
+from std.math import iota
 from std.memory import unsafe_memcpy
 from std.collections import Array
-from std.sys.intrinsics import llvm_intrinsic
+from std.sys.intrinsics import likely, llvm_intrinsic
 
 comptime _C16 = SIMD[DType.uint8, 16]
 
@@ -193,7 +194,11 @@ def _step[
     prev_chunk = cur
 
 
-def _is_valid_utf8_simd[W: Int](ptr: Pointer[UInt8, _], n: Int) -> Bool:
+def _is_valid_utf8_simd[
+    W: Int
+](ptr: Pointer[UInt8, _], n: Int, spare: Int = 0) -> Bool:
+    """Safety: `n + spare` bytes at `ptr` are readable. The `spare` ones
+    are not validated: they let the last partial chunk load in place."""
     var error = SIMD8[W](0)
     var prev_chunk = SIMD8[W](0)
     var prev_incomplete = SIMD8[W](0)
@@ -223,14 +228,23 @@ def _is_valid_utf8_simd[W: Int](ptr: Pointer[UInt8, _], n: Int) -> Bool:
         i += W
 
     if i < n:
-        # Final partial chunk, staged through a zeroed buffer: the NUL
-        # padding is ASCII, so any sequence left dangling at the true end
-        # of input fails its continuation checks here.
-        var tail = Array[Byte, W](fill=0)
-        unsafe_memcpy(
-            dest=tail.unsafe_ptr(), src=ptr.unsafe_offset(i), count=n - i
-        )
-        var cur = tail.unsafe_ptr().unsafe_load[width=W]()
+        # Final partial chunk, padded with NULs: they are ASCII, so any
+        # sequence left dangling at the true end of input fails its
+        # continuation checks here.
+        var cur: SIMD8[W]
+        if likely(i + W <= n + spare):
+            # Loaded in place, the bytes past `n` zeroed.
+            cur = (
+                iota[DType.uint8, W]()
+                .lt(UInt8(n - i))
+                .select(ptr.unsafe_offset(i).unsafe_load[width=W](), 0)
+            )
+        else:
+            var tail = Array[Byte, W](fill=0)
+            unsafe_memcpy(
+                dest=tail.unsafe_ptr(), src=ptr.unsafe_offset(i), count=n - i
+            )
+            cur = tail.unsafe_ptr().unsafe_load[width=W]()
         _check_chunk[W](cur, prev_chunk, error)
     else:
         # Input ended exactly on a chunk boundary: a trailing lead byte
@@ -326,12 +340,20 @@ def _is_valid_utf8_scalar(ptr: Pointer[UInt8, _], n: Int) -> Bool:
 def is_valid_utf8(s: Span[Byte, _]) -> Bool:
     """Whether `s` is valid UTF-8 (RFC 3629: no overlongs, no surrogates,
     nothing above U+10FFFF, no truncated sequences)."""
+    return is_valid_utf8_within(s.unsafe_ptr(), len(s), 0)
+
+
+def is_valid_utf8_within(ptr: Pointer[UInt8, _], n: Int, spare: Int) -> Bool:
+    """`is_valid_utf8` of the `n` bytes at `ptr`, a string inside a larger
+    buffer: `spare` more bytes after them are readable (and not validated).
+
+    Safety: `n + spare` bytes at `ptr` are readable."""
     if not __is_run_in_comptime_interpreter:
         comptime if HAS_BYTE_SHUFFLE:
-            return _is_valid_utf8_simd[KERNEL_WIDTH](s.unsafe_ptr(), len(s))
+            return _is_valid_utf8_simd[KERNEL_WIDTH](ptr, n, spare)
         else:
-            return _is_valid_utf8_no_shuffle(s.unsafe_ptr(), len(s))
-    return _is_valid_utf8_scalar(s.unsafe_ptr(), len(s))
+            return _is_valid_utf8_no_shuffle(ptr, n)
+    return _is_valid_utf8_scalar(ptr, n)
 
 
 @always_inline

@@ -6,12 +6,11 @@ from std.builtin.rebind import rebind_var as _rebind_var
 
 # `from_json` / `to_json` below are the whole public JSON surface. They
 # drive emberserde's format-agnostic framework over the same hand-written
-# `Parser`, specializing on `Value` and `Document` at compile time.
+# `Parser`, specializing on `Value` at compile time.
 #
 # `emberjson._serde` stays PRIVATE and is imported here under `_`-prefixed
-# names. It is the format layer, and its `from_json` does NOT validate
-# UTF-8 -- the public `from_json` runs that pre-pass once, before
-# dispatch, so no caller can reach the unvalidated path by accident.
+# names. It is the format layer: its `from_json` checks UTF-8 as it reads,
+# but only the public one reports a UTF-8 error ahead of any other.
 from ._deserialize import (
     Parser,
     ParseOptions,
@@ -40,15 +39,6 @@ from .lazy import (
     LazyValue,
 )
 
-from .document import (
-    Document,
-    DocValue,
-    DocObject,
-    DocArray,
-    DocEntry,
-    _parse_document_root,
-)
-
 from ._deserialize.query import parse_pointer, try_parse_pointer
 from ._utf8 import is_valid_utf8
 
@@ -75,6 +65,8 @@ from emberserde import (
     OneOf,
     Range,
     Rename,
+    RenameAll,
+    RenamePolicy,
     SerializeWith,
     Size,
     Skip,
@@ -109,16 +101,17 @@ def from_json[
     compile time:
 
     - `Value` -- the hand-written recursive-descent parser, into the
-      mutable `Value` variant.
-    - `Document` -- the immutable tape parser: no per-node allocation,
-      several times faster on document-heavy input.
+      mutable `Value` union.
     - anything else -- emberserde's reflection framework, driven by
-      `EmberJsonDeserializer` over the SIMD structural index, with the same
-      hand-written `Parser` reading scalars and raising errors.
+      `EmberJsonDeserializer` in a single pass over the input, with the
+      same hand-written `Parser` reading numbers and raising errors.
 
-    UTF-8 is validated once here, before dispatch, so every strategy sees
-    the same rule. `ParseOptions(validate_utf8=False)` skips the check for
-    trusted input.
+    UTF-8 is validated on every strategy: the whole input before a `Value`
+    parse, and piece by piece during a typed one (each string holding a
+    non-ASCII byte, and the whole span of a `Value` field or a `Lazy`
+    array/object capture). Input that is both malformed and not
+    UTF-8 reports the UTF-8 error either way.
+    `ParseOptions(validate_utf8=False)` skips the check for trusted input.
 
     Parameters:
         T: The type to deserialize into.
@@ -134,35 +127,27 @@ def from_json[
         `DeserializationError` if `s` is not valid UTF-8, is not valid
         JSON, or does not match the shape of `T`.
     """
-    comptime if options.validate_utf8:
-        if not is_valid_utf8(s):
-            raise invalid_utf8()
-    # Validation has run; clear the flag so no branch repeats it.
-    comptime checked = options._utf8_validated()
     comptime if T == Value:
-        result = _rebind_var[T](_parse_root[checked](s.as_bytes()))
-    elif T == Document:
-        comptime assert not (
-            StrictOptions.ALLOW_DUPLICATE_KEYS in options.strict_mode
-        ), (
-            "`Document` does not support `ALLOW_DUPLICATE_KEYS` (or `LENIENT`,"
-            " which includes it): the tape keeps every entry and would re-emit"
-            " text the strict parser rejects. Use `ALLOW_TRAILING_COMMA` alone,"
-            " or parse into `Value` for last-write-wins."
-        )
-        # `_parse_document_root` and the tape builders under it raise
-        # `DeserializationError` themselves (F16 fix round 1), so nothing
-        # is translated here: a duplicate key arrives as `DuplicateField`,
-        # exactly as it does on the `Value` path, and the message carries
-        # a single kind suffix instead of one per re-wrap.
-        result = _rebind_var[T](_parse_document_root[checked](s))
+        comptime if options.validate_utf8:
+            if not is_valid_utf8(s):
+                raise invalid_utf8()
+        result = _rebind_var[T](_parse_root[options](s.as_bytes()))
     else:
         # NOTE: the reflection branch must stay UNPADDED: a `PaddedBuffer`
         # is a local that does not outlive the call, so every borrowing
         # type (`Lazy`, `LazyString`, ...) would dangle. `EmberJsonCursor`
-        # indexes the caller's own buffer, and its `Parser` cannot be
-        # built with `_assume_padded` options over it.
-        result = _from_json[T, checked](s)
+        # reads the caller's own buffer, and its `Parser` cannot be built
+        # with `_assume_padded` options over it.
+        try:
+            result = _from_json[T, options](s)
+        except e:
+            # The cursor checks UTF-8 as it reaches each string, so
+            # whatever stopped the parse may sit before bytes that are not
+            # UTF-8, which is the error to report.
+            comptime if options.validate_utf8:
+                if not is_valid_utf8(s):
+                    raise invalid_utf8()
+            raise e^
 
 
 def try_from_json[
@@ -195,9 +180,8 @@ def try_from_json[
 # `to_json` / `to_json_pretty`
 # ===============================================
 #
-# The unified serialization entry points. `Document` writes straight off
-# its tape; everything else (`Value`, `Array`, `Object`, and reflected
-# structs) rides emberserde's `Serializable` framework via
+# The unified serialization entry points: `Value`, `Array`, `Object` and
+# reflected structs all ride emberserde's `Serializable` framework via
 # `emberjson._serde.to_json`.
 
 
@@ -206,10 +190,9 @@ def to_json[
 ](value: T, out output: String) raises SerializationError:
     """Serializes `value` to JSON text.
 
-    The single serialization entry point. `Document` is written straight
-    off its tape; everything else rides emberserde's reflection
-    framework, which already covers `Value`, `Array` and `Object` through
-    their own `Serializable` implementations.
+    The single serialization entry point, over emberserde's reflection
+    framework, which covers `Value`, `Array` and `Object` through their
+    own `Serializable` implementations.
 
     Parameters:
         T: The type to serialize.
@@ -229,19 +212,7 @@ def to_json[
     comptime assert _is_json_whitespace(
         indent
     ), "`indent` must contain only JSON whitespace (space, tab, LF, CR)"
-    comptime if T == Document:
-        # `Document` writes straight off the tape and has only a
-        # condensed writer -- there is no indented tape walk to call.
-        # Deliberately a compile-time failure rather than a silent
-        # fallback to condensed output. Parse into a `Value` if you need
-        # indented output from tape input.
-        comptime assert not pretty, (
-            "Document has no pretty-print path; parse into a Value if you"
-            " need indented output"
-        )
-        output = rebind[Document](value).to_string()
-    else:
-        output = _to_json[pretty=pretty, indent=indent](value)
+    output = _to_json[pretty=pretty, indent=indent](value)
 
 
 def to_json_pretty[

@@ -76,7 +76,7 @@ environments:
       - conda: https://conda.modular.com/max-nightly/linux-64/mojo-compiler-1.3.0-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mblack-26.8.0-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0-libpython_release.conda
-      - conda: https://forge.mojolang.org/noarch/emberserde-0.2.2-h4616a5c_0.conda
+      - conda: https://forge.mojolang.org/noarch/emberserde-0.2.3-h4616a5c_0.conda
       linux-aarch64:
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/_openmp_mutex-4.5-20_gnu.conda
       - conda: https://conda.anaconda.org/conda-forge/linux-aarch64/bzip2-1.0.8-h4777abc_10.conda
@@ -129,7 +129,7 @@ environments:
       - conda: https://conda.modular.com/max-nightly/linux-aarch64/mojo-compiler-1.3.0-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mblack-26.8.0-release.conda
       - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0-libpython_release.conda
-      - conda: https://forge.mojolang.org/noarch/emberserde-0.2.2-h4616a5c_0.conda
+      - conda: https://forge.mojolang.org/noarch/emberserde-0.2.3-h4616a5c_0.conda
       osx-arm64:
       - conda: https://conda.anaconda.org/conda-forge/noarch/_python_abi3_support-1.0-hd8ed1ab_3.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.7.22-hbd8a1cb_0.conda
@@ -176,7 +176,7 @@ environments:
       - conda: https://conda.modular.com/max-nightly/noarch/mojo-python-1.3.0-libpython_release.conda
       - conda: https://conda.modular.com/max-nightly/osx-arm64/mojo-1.3.0-release.conda
       - conda: https://conda.modular.com/max-nightly/osx-arm64/mojo-compiler-1.3.0-release.conda
-      - conda: https://forge.mojolang.org/noarch/emberserde-0.2.2-h4616a5c_0.conda
+      - conda: https://forge.mojolang.org/noarch/emberserde-0.2.3-h4616a5c_0.conda
 packages:
 - conda: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-20_gnu.conda
   build_number: 20
@@ -1560,13 +1560,12 @@ packages:
   run_exports: {}
   size: 59349113
   timestamp: 1797487020135
-- conda: https://forge.mojolang.org/noarch/emberserde-0.2.2-h4616a5c_0.conda
-  sha256: 2d4dc7079cc2e214d20a1953d6da43b1fb8c8478c0d724896470b525eb2cc27b
-  md5: 72c51c1b3092349c595544ab7b7bb5a5
-  attestations_sha256: 230171385e5e2d6b0582dd647f64ab95347ea19cc4acc42c18f84f7c84552e83
+- conda: https://forge.mojolang.org/noarch/emberserde-0.2.3-h4616a5c_0.conda
+  sha256: fc1033c7583f6cbebebb3b1fd46f8d6f0eb1c83b45222fc9cec1e6355a4dadba
+  md5: d2eb87dbaf71b86fc8f4123d4652a249
   depends:
   - mojo-compiler ==1.3.0
   license: Apache-2.0
   run_exports: {}
-  size: 22767
-  timestamp: 1798324186369
+  size: 25048
+  timestamp: 1798732786184

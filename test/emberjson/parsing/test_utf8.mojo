@@ -4,8 +4,9 @@ from emberjson import (
     parse_pointer,
     ParseOptions,
     Value,
-    Document,
 )
+from emberjson.lazy import LazyValue
+from std.collections import Dict
 from emberjson._utf8 import _is_valid_utf8_scalar
 from std.testing import (
     assert_equal,
@@ -17,8 +18,8 @@ from std.testing import (
 
 
 def check_both(bytes: List[Byte], expected: Bool, label: String) raises:
-    """The dispatching validator (NEON at runtime) and the scalar
-    reference must agree, and match the expectation."""
+    """The dispatching validator (the target's own path at runtime) and the
+    scalar reference must agree, and match the expectation."""
     var span = Span(bytes)
     assert_equal(is_valid_utf8(span), expected, label + " (dispatch)")
     assert_equal(
@@ -126,24 +127,141 @@ def test_utf8_validation_default_on() raises:
     with assert_raises():
         _ = from_json[Value](bad)
     with assert_raises():
-        _ = from_json[Document](bad)
+        _ = from_json[Dict[String, String]](bad)
+    with assert_raises():
+        _ = from_json[Dict[String, LazyValue[ImmAnyOrigin]]](bad)
     with assert_raises():
         _ = parse_pointer(bad, "/a")
     with assert_raises():
         _ = Value(parse_bytes=Span(bytes))
 
-    # Opting out for trusted/raw input: the tape engine carries the raw
-    # bytes through its arena untouched.
+    # Opting out for trusted/raw input: reflection carries the raw bytes
+    # through untouched.
     comptime unchecked = ParseOptions(validate_utf8=False)
-    var d0 = from_json[Document, unchecked](bad)
-    assert_true(d0.root()["a"].is_string())
+    var d0 = from_json[Dict[String, String], unchecked](bad)
+    assert_equal(d0["a"].byte_length(), 2)
 
     # Valid multibyte content passes by default.
     var good = String('{"a": "héllo 🔥"}')
     assert_equal(from_json[Value](good)["a"], "héllo 🔥")
-    var d = from_json[Document](good)
-    assert_equal(d.root()["a"].string(), "héllo 🔥")
+    assert_equal(from_json[Dict[String, String]](good)["a"], "héllo 🔥")
+    var lazy = from_json[Dict[String, LazyValue[ImmAnyOrigin]]](good)
+    assert_equal(lazy["a"].get(), "héllo 🔥")
     assert_equal(parse_pointer(good, "/a"), "héllo 🔥")
+
+
+@fieldwise_init
+struct _Typed(Defaultable, Movable):
+    # Optional, so that an input missing either is still accepted and only
+    # the bad bytes can fail it.
+    var name: Optional[String]
+    var any: Optional[Value]
+
+    def __init__(out self):
+        self.name = None
+        self.any = None
+
+
+def _typed_outcome[
+    T: Movable & Deinitable
+](parts: List[String], lone: Bool = False) -> String:
+    """How `from_json[T]` ends on `parts` joined by the bytes C0 80, which
+    are not UTF-8 (or, if `lone`, by the one byte FF): "accepted", or the
+    error's message."""
+    var bytes = List[Byte]()
+    for i in range(len(parts)):
+        if i > 0 and lone:
+            bytes.append(0xFF)
+        elif i > 0:
+            bytes.append(0xC0)
+            bytes.append(0x80)
+        for b in parts[i].as_bytes():
+            bytes.append(b)
+    try:
+        _ = from_json[T](StringSpan(unsafe_from_utf8=Span(bytes)))
+    except e:
+        return e.message.copy()
+    return "accepted"
+
+
+def test_typed_parse_validates_every_string() raises:
+    # A typed parse has no whole-input pass: it checks each string it
+    # reaches. Wherever the bad bytes sit -- a value, a matched or unknown
+    # key, a skipped value, a `Value` field, a `Lazy` capture, behind an
+    # escape, far into a long string -- the error is the same.
+    comptime BAD = "Invalid UTF-8 in input"
+    comptime L = LazyValue[ImmAnyOrigin]
+    var long = String("0123456789") * 5
+    var cases: List[List[String]] = [
+        ['{"name":"a', 'b"}'],
+        ['{"name":"' + long, '"}'],
+        # ...with enough after them that the long strings' scans meet them
+        # in a whole chunk, not in the bytewise tail of the input.
+        ['{"name":"' + long, '","zz":"' + long + '"}'],
+        ['{"zz":"' + long, '","name":"' + long + '"}'],
+        ['{"' + long, '":1,"name":"' + long + '"}'],
+        ['{"name":"a\\n', 'b"}'],
+        ['{"na', 'me":"a"}'],
+        ['{"zz', '":1,"name":"a"}'],
+        ['{"zz":"a', '","name":"a"}'],
+        ['{"zz":["a\\n', '"],"name":"a"}'],
+        ['{"zz":{"k', '":1},"name":"a"}'],
+        ['{"any":"a', '","name":"a"}'],
+        ['{"any":["a\\n', '"],"name":"a"}'],
+        ['{"any":{"' + long, '":[]},"name":"a"}'],
+    ]
+    for parts in cases:
+        assert_equal(_typed_outcome[_Typed](parts), BAD, parts[0])
+        assert_equal(_typed_outcome[Dict[String, L]](parts), BAD, parts[0])
+        assert_equal(_typed_outcome[L](parts), BAD, parts[0])
+    assert_equal(_typed_outcome[List[String]](['["a","b', '"]']), BAD)
+
+    # The same bytes outside a string are a grammar error that the UTF-8
+    # error still outranks, as it does when the grammar error comes first.
+    assert_equal(_typed_outcome[_Typed](['{"name":"a"}', ""]), BAD)
+    assert_equal(_typed_outcome[_Typed](['{"name":1,"zz":"', '"}']), BAD)
+    assert_equal(_typed_outcome[_Typed](['{"name" "a","zz":"', '"}']), BAD)
+    assert_equal(_typed_outcome[List[Int]](["[1,x", ""]), BAD)
+
+    # With valid bytes in their place every case is accepted, so nothing
+    # above was rejected for another reason.
+    for parts in cases:
+        var whole: List[String] = [parts[0] + "é" + parts[1]]
+        assert_equal(_typed_outcome[_Typed](whole), "accepted", whole[0])
+        assert_equal(_typed_outcome[Dict[String, L]](whole), "accepted")
+        assert_equal(_typed_outcome[L](whole), "accepted")
+
+    # A `Lazy` container is captured 16 bytes at a time and a `Value` field
+    # is checked as one span, so the bad bytes are put at every offset of
+    # three chunks: in each lane, either side of a chunk's end, in the last
+    # bytes of the input and with whole chunks after them; in a string, in
+    # a key, behind a backslash and outside any string.
+    for n in range(49):
+        var xs = String("x") * n
+        var at: List[List[String]] = [
+            ['{"zz":["' + xs, '"]}'],
+            ['{"zz":["' + xs, '"],"name":"' + long + '"}'],
+            ['{"zz":{"' + xs, '":[]},"name":"' + long + '"}'],
+            ['{"any":["' + xs, '"]}'],
+            ['{"any":{"' + xs, '":"' + long + '"}}'],
+            ['{"zz":["' + xs + "\\", '"]}'],
+            ['{"any":["' + xs + "\\", '"],"name":"' + long + '"}'],
+            ['{"zz":[' + String(" ") * n, "1]}"],
+            ['{"any":[' + String(" ") * n, '1],"name":"' + long + '"}'],
+        ]
+        for i in range(len(at)):
+            assert_equal(_typed_outcome[_Typed](at[i]), BAD, at[i][0])
+            assert_equal(_typed_outcome[Dict[String, L]](at[i]), BAD, at[i][0])
+            assert_equal(_typed_outcome[L](at[i]), BAD, at[i][0])
+            # One byte, so that a backslash before it hides all of it.
+            assert_equal(_typed_outcome[_Typed](at[i], True), BAD, at[i][0])
+            assert_equal(_typed_outcome[Dict[String, L]](at[i], True), BAD)
+            assert_equal(_typed_outcome[L](at[i], True), BAD, at[i][0])
+            if i < 5:
+                var whole: List[String] = [at[i][0] + "é" + at[i][1]]
+                assert_equal(_typed_outcome[_Typed](whole), "accepted")
+                assert_equal(_typed_outcome[Dict[String, L]](whole), "accepted")
+                assert_equal(_typed_outcome[L](whole), "accepted")
 
 
 def test_satsub_exhaustive() raises:
@@ -269,6 +387,40 @@ def test_utf8_simd_matches_scalar_at_every_width() raises:
             # Not shipped (KERNEL_WIDTH is capped at 32), tested so
             # raising the cap is a one-line change.
             assert_equal(_is_valid_utf8_simd[64](p, n), want, "W=64")
+
+
+def test_utf8_simd_tail_loaded_in_place() raises:
+    """With readable bytes after the input, the last partial chunk is
+    loaded in place: whatever follows the input -- a continuation byte for
+    a lead it ends on, bytes that are not UTF-8 -- must not change the
+    verdict, at every count of spare bytes around a chunk's width."""
+    from emberjson._utf8 import _is_valid_utf8_simd, _is_valid_utf8_scalar
+    from emberjson.simd import HAS_BYTE_SHUFFLE
+
+    comptime if HAS_BYTE_SHUFFLE:
+        var corpus = _utf8_corpus()
+        # Ends on a lead, at each length across a chunk.
+        for n in range(0, 40):
+            for lead in [Byte(0xC3), Byte(0xE6), Byte(0xF0)]:
+                var item = List[Byte](length=n, fill=Byte(ord("a")))
+                item.append(lead)
+                corpus.append(item^)
+        var after: List[List[Byte]] = [
+            [0xA9, 0x80, 0x80, 0x80],
+            [0x22, 0x2C, 0x22, 0xFF],
+        ]
+        for item in corpus:
+            var n = len(item)
+            var want = _is_valid_utf8_scalar(item.unsafe_ptr(), n)
+            for tail in after:
+                var buf = item.copy()
+                for k in range(68):
+                    buf.append(tail[k % len(tail)])
+                var p = buf.unsafe_ptr()
+                for spare in [0, 1, 2, 3, 15, 16, 17, 31, 32, 33, 64, 68]:
+                    assert_equal(_is_valid_utf8_simd[16](p, n, spare), want)
+                    assert_equal(_is_valid_utf8_simd[32](p, n, spare), want)
+                    assert_equal(_is_valid_utf8_simd[64](p, n, spare), want)
 
 
 def test_utf8_no_shuffle_matches_scalar() raises:

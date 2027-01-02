@@ -11,7 +11,8 @@
 # raises. One `Node` level is two containers (`{` and its `kids` `[`).
 
 from std.testing import TestSuite, assert_true, assert_raises
-from emberjson import from_json, ParseOptions, Value, Document
+from emberjson import from_json, ParseOptions, Value
+from emberjson.lazy import LazyValue
 
 
 @fieldwise_init
@@ -118,9 +119,12 @@ def test_late_key_mismatch_is_linear() raises:
     _ = from_json[Node](s)
 
 
-def test_custom_limit_value_and_document() raises:
-    # Short inputs take the byte-walk tape builder, padded ones (>= 128
-    # bytes) the indexed one; both must honor the limit.
+def test_custom_limit_value_and_lazy() raises:
+    # `Value` walks short inputs in place and padded ones (>= 128 bytes)
+    # in a padded copy, and a `Lazy` capture counts brackets a chunk at a
+    # time away from the end of the input and bytewise near it; all must
+    # honor the limit, at capture and again in `get()`.
+    comptime L = LazyValue[ImmAnyOrigin]
     var pad = String(" ") * 200
     for p in [String(""), pad]:
         var arr16 = _wrap("[", "]", 16, "") + p
@@ -129,12 +133,12 @@ def test_custom_limit_value_and_document() raises:
         var obj17 = _wrap('{"a":', "}", 17, "1") + p
         _ = from_json[Value, O16](arr16)
         _ = from_json[Value, O16](obj16)
-        _ = from_json[Document, O16](arr16)
-        _ = from_json[Document, O16](obj16)
+        _ = from_json[L, O16](arr16).get()
+        _ = from_json[L, O16](obj16).get()
         assert_true(_is_depth_error[Value, O16](arr17))
         assert_true(_is_depth_error[Value, O16](obj17))
-        assert_true(_is_depth_error[Document, O16](arr17))
-        assert_true(_is_depth_error[Document, O16](obj17))
+        assert_true(_is_depth_error[L, O16](arr17))
+        assert_true(_is_depth_error[L, O16](obj17))
 
 
 def test_custom_limit_skipped_and_value_fields() raises:

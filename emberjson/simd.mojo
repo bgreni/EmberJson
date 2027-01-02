@@ -5,12 +5,10 @@ module exists to prevent:
 
   * `SIMD8_WIDTH` is the *vector register* width. Correct for loads and
     compares, which every target can do at its register width -- with
-    one exception: a load whose result also feeds `lookup` (as
-    `SimdInput.load`/`eq`/`lteq` in `_index/simd_ops.mojo` do, since the
-    same `chunks` array backs both movemasks and table lookups) must use
-    `KERNEL_WIDTH`, not `SIMD8_WIDTH`, for the load and any compare over
-    it. Widening those past `KERNEL_WIDTH` doesn't just skip a gain, it
-    scalarizes `lookup` (see the note by `_CW` in `_index/simd_ops.mojo`).
+    one exception: a load whose result also feeds `lookup` (as the UTF-8
+    validator's chunks do) must use `KERNEL_WIDTH`, not `SIMD8_WIDTH`, for
+    the load and any compare over it. Widening those past `KERNEL_WIDTH`
+    doesn't just skip a gain, it scalarizes `lookup`.
   * `KERNEL_WIDTH` is the width the byte-table-lookup kernels run at.
     Table lookups are governed by the width at which the target has a
     byte-shuffle instruction, which is a different quantity: AVX-512
@@ -31,15 +29,13 @@ comptime SIMDBool[l: SIMDLength] = SIMD[DType.bool, l]
 # Whether the byte-table shuffle path is taken.
 #
 # Deliberately narrower than "does this target have a byte shuffle".
-# SSSE3-only x86 has PSHUFB and measures well (classifier: 82
-# instructions vs 200 for the portable path), but no SSSE3-only machine
-# is available to benchmark, so it takes the portable path until one is.
+# SSSE3-only x86 has PSHUFB, but no SSSE3-only machine is available to
+# benchmark, so it takes the portable path until one is.
 # Enabling it later is a one-token change: swap `has_avx2()` for
 # `_has_feature["ssse3"]()`.
 #
 # AVX-512 parts are not specialized for. They have AVX2, so they run the
-# identical width-32 path, measured at 14-16 instructions for the
-# classifier against 312-379 for the code this replaces.
+# identical width-32 path.
 comptime HAS_BYTE_SHUFFLE = (
     CompilationTarget.has_neon() or CompilationTarget.has_avx2()
 )
@@ -47,15 +43,11 @@ comptime HAS_BYTE_SHUFFLE = (
 # The width the shuffle kernels run at, capped at 32 because that is the
 # widest configuration available to benchmark (Ryzen 7 3700X, Zen 2).
 #
-# The cap is free for the classifier: with the recursive `lookup` below,
-# width 32 is within one instruction of width 64 on every AVX-512 target
-# measured (15 vs 16 on skylake-avx512, 14 vs 14 on znver4). It does
-# forgo a real gain for `is_valid_utf8`, which is not pinned to a 64-byte
-# chunk and would process 64 bytes per iteration for the same ~174
-# instructions. Raise the cap once an AVX-512 machine is available to
-# benchmark -- and test both an AVX-512BW part without VBMI
-# (Skylake-SP, Cascade Lake; VPSHUFB ymm) and a VBMI part (Ice Lake,
-# Zen 4/5; VPERMB), because they lower differently.
+# The cap forgoes a real gain for `is_valid_utf8`, which would process 64
+# bytes per iteration for the same ~174 instructions. Raise the cap once
+# an AVX-512 machine is available to benchmark -- and test both an
+# AVX-512BW part without VBMI (Skylake-SP, Cascade Lake; VPSHUFB ymm) and a
+# VBMI part (Ice Lake, Zen 4/5; VPERMB), because they lower differently.
 comptime KERNEL_WIDTH = 32 if SIMD8_WIDTH > 32 else SIMD8_WIDTH
 
 
@@ -69,12 +61,10 @@ def lookup[W: Int](table: SIMD8[16], idx: SIMD8[W]) -> SIMD8[W]:
     Written as a recursion that halves to 16-lane shuffles rather than
     one W-wide shuffle over a tiled table. That is load-bearing, not
     style: LLVM widens a computation to match whatever consumes its
-    result, and a stage-1 kernel that packs two 32-lane halves into one
-    64-bit mask forces 64 lanes. A 64-lane shuffle over a 32-entry table
-    has no legal form, so the naive spelling scalarizes into a
-    byte-by-byte gather (225 instructions, on VBMI targets too). Halved
-    to 16, LLVM recognises the tiled table and emits one VPSHUFB per
-    128-bit lane whatever the surrounding width becomes.
+    result, and a shuffle wider than its table has no legal form, so
+    the naive spelling scalarizes into a byte-by-byte gather (on VBMI
+    targets too). Halved to 16, LLVM recognises the tiled table and emits
+    one VPSHUFB per 128-bit lane whatever the surrounding width becomes.
 
     Not comptime-interpretable: callers keep their
     `__is_run_in_comptime_interpreter` guards.

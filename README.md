@@ -17,10 +17,14 @@ The entire JSON surface is four functions:
 
 | | |
 | --- | --- |
-| `from_json[T](s)` | JSON text -> `T`. `T` may be `Value`, `Document`, or any reflected type. |
+| `from_json[T](s)` | JSON text -> `T`. `T` may be `Value` or any reflected type. |
 | `try_from_json[T](s)` | the same, returning `Optional[T]` instead of raising. |
 | `to_json(v)` | any value -> JSON text. |
 | `to_json_pretty(v)` | the same, indented. |
+
+If you know the shape of your JSON, parse straight into your own struct: it is
+the fastest path, and wrong input is reported by field. `Value` is for JSON
+whose shape you don't know.
 
 ### Parsing JSON
 
@@ -33,6 +37,13 @@ from emberjson import from_json, Value, ParseOptions
 # Use custom options
 var json = from_json[Value, ParseOptions(ignore_unicode=True)](r'["\uD83D\uDD25"]')
 ```
+
+| `ParseOptions` field | Default | Effect |
+| --- | --- | --- |
+| `strict_mode` | `StrictOptions.STRICT` | `ALLOW_TRAILING_COMMA` accepts `[1,]`; `ALLOW_DUPLICATE_KEYS` keeps the last value of a repeated key, in `Value`, `Dict` and structs alike; `LENIENT` is both. |
+| `max_depth` | `1024` | The deepest nesting `from_json` accepts. |
+| `validate_utf8` | `True` | See [UTF-8 validation](#utf-8-validation). |
+| `ignore_unicode` | `False` | Keeps every escape as its raw text instead of decoding it. |
 
 EmberJSON supports decoding escaped unicode characters.
 
@@ -52,43 +63,14 @@ if result:
     print(result.value())  # prints {"key":123}
 ```
 
-### Fast immutable documents
-
-`from_json[Document]` parses onto an immutable, self-contained tape
-`Document` (simdjson-style).
-
-```mojo
-from emberjson import from_json, to_json, Document
-
-def main() raises:
-    var d = from_json[Document]('{"name": "ember", "versions": [1, 2.5]}')
-
-    print(d.root()["name"].string())        # ember
-    print(d.root()["versions"][1].float())  # 2.5
-    print(len(d.root()["versions"]))        # 2
-
-    for entry in d.root().object():         # zero-copy keys and values
-        print(entry.key)
-
-    print(to_json(d))                       # serialize straight off the tape
-
-    # Materialize an owned, mutable Value tree when you need to modify
-    # the data or keep it beyond the Document's lifetime:
-    var v = d.to_value()
-    v["name"] = "modified"
-```
-
-`try_from_json[Document]` is the non-raising variant returning an
-`Optional[Document]`.
-
 ### Partial access with JSON Pointer
 
 When you need one value out of a large document, `parse_pointer` navigates
-the raw text to an RFC 6901 target using a SIMD structural index and
-parses only that subtree — sibling values are skipped with bracket hops,
-never visiting their contents. Sparse queries run 2-5x faster than even
-`from_json[Document]` on the bench corpus (4.5-16x faster than
-`from_json[Value]`).
+the raw text to an RFC 6901 target in a single pass and parses only that
+subtree — sibling values are skipped by their delimiters (a string by its
+quotes, an array or object by counting brackets), never visiting their
+contents. Sparse queries run many times faster than `from_json[Value]`
+on the bench corpus.
 
 ```mojo
 from emberjson import parse_pointer
@@ -98,7 +80,9 @@ print(name)
 ```
 
 The trade-off: the target (and everything actually traversed) is fully
-validated, but skipped bytes are only checked for string boundaries; an
+validated, except that raw control characters in traversed keys are accepted.
+Skipped bytes are only checked for UTF-8, for string boundaries and for a
+backslash outside a string (which is rejected); an
 unterminated enclosing container or trailing content is not detected
 (`parse_pointer('{"a":1', "/a")` returns `1`), and duplicate keys on the
 traversed path resolve to the first match.
@@ -109,12 +93,14 @@ traversed path resolve to the first match.
 ### UTF-8 validation
 
 JSON text is required to be UTF-8 (RFC 8259), and every `from_json` entry
-point validates that by default -- uniformly, whether `T` is `Value`,
-`Document`, or a reflected struct: input containing overlongs, surrogates,
-truncated sequences, or code points above U+10FFFF is rejected before
-parsing. The check is a SIMD validator running at ~19-30 GB/s (with an
-ASCII fast path), so it typically costs 2-4% of a parse. For trusted
-input you can opt out:
+point validates that by default -- uniformly, whether `T` is `Value` or a
+reflected struct: input containing overlongs, surrogates, truncated
+sequences, or code points above U+10FFFF is rejected. The check is a SIMD
+validator running at ~19-30 GB/s (with an ASCII fast path). A `Value`
+parse runs it over the whole input first, typically 2-4% of the parse; a
+typed parse runs it as it reads: over each string that holds a non-ASCII
+byte, and over the whole span of a `Value` field or a lazily captured
+array or object. For trusted input you can opt out:
 
 ```mojo
 from emberjson import from_json, Value, is_valid_utf8, ParseOptions
@@ -150,11 +136,6 @@ def main() raises:
 #}
 ```
 
-> `to_json[pretty=True]` on a `Document` is a **compile-time error** --
-> `Document` writes straight off its tape and has no indented writer.
-> Deserialize into a `Value` first if you need indented output from
-> tape input.
-
 Use `minify` to strip whitespace from a JSON string without parsing:
 
 ```mojo
@@ -167,7 +148,8 @@ print(compact)  # prints {"key":123}
 ### Working with JSON
 
 `Value` is the unified type for any JSON value. It can represent
-an `Object`, `Array`, `String`, `Int`, `Float64`, `Bool`, or `Null`.
+an `Object`, `Array`, `String`, `Int64`, `UInt64` (integers above
+`Int64.max`), `Float64`, `Bool`, or `Null`.
 
 ```mojo
 from emberjson import *
@@ -215,7 +197,7 @@ assert_equal(array[4], Value(None))
 var v: Value = "some string"
 
 # Convert Array and Dict back to stdlib types
-# These are consuming actions so the original Array/Object will be moved
+# These copy, so the original Array/Object stays usable
 var arr = Array(123, False)
 var l = arr.to_list()
 
@@ -244,11 +226,46 @@ EmberJson's own `Value`/`Object`/`Array`/`Null`, and nested structs.
 emberserde ships impls for more besides (`Deque`, `LinkedList`, `Counter`,
 `Variant`, `Codepoint`, …), and all of them are reachable from here.
 
+Mojo's own `enum` and `union` types work too, by case name. An `enum` is a
+string, and also works as a `Dict` key; a `union` is an object with one key.
+`RenameAll` on the type changes how the names are spelled:
+
+```mojo
+from emberjson import *
+
+@__annotation(RenameAll(.KebabCase))
+enum Color:
+    case red
+    case dark_blue
+
+union Shape:
+    case empty()
+    case circle(Float64)
+    case rect(Int, Int)
+
+def main() raises:
+    print(to_json(Color.dark_blue))      # "dark-blue"
+    print(to_json(Shape.empty()))        # {"empty":[]}
+    print(to_json(Shape.circle(1.5)))    # {"circle":1.5}
+    print(to_json(Shape.rect(3, 4)))     # {"rect":[3,4]}
+
+    match from_json[Shape]('{"rect":[3,4]}'):
+        case .rect(w, h):
+            print(w * h)                 # 12
+        case _:
+            pass
+```
+
 > **Coming from EmberJson 0.3.x?** `JsonSerializable`, `JsonDeserializable`,
 > `write_json`, `Serializer` (EmberJson's own), `serialize_as_array` and
 > `deserialize_as_array` no longer exist, and unknown-field and `Default`
-> handling changed. [CHANGELOG.md](CHANGELOG.md) lists every break and its
-> replacement.
+> handling changed: see [Unknown fields](#unknown-fields) and
+> [Wire-level field control](#wire-level-field-control).
+
+> **Coming from `Document`?** `Document`, `DocValue`, `DocObject`,
+> `DocArray`, `DocEntry` and `from_json[Document]` were removed with the
+> tape parser. Parse into `Value` for a mutable tree, into a struct for
+> typed access, or declare `LazyValue` fields to defer subtrees.
 
 #### Deserialization
 
@@ -346,10 +363,10 @@ def main() raises:
 
 #### Unknown fields
 
-A wire field matching no declared struct field is **skipped** by default. It
-is still fully validated on the way past — skipping is a real parse, not a
-blind hop — but it no longer fails the deserialization. Annotate the struct
-with `DenyUnknownFields()` to reject it instead:
+A wire field matching no declared struct field is **skipped** by default. Its
+syntax is still validated on the way past, but duplicate keys and out-of-range
+numbers inside it are not reported. Annotate the struct with
+`DenyUnknownFields()` to reject unknown fields instead:
 
 ```mojo
 from emberjson import from_json
@@ -374,8 +391,8 @@ struct Strict(Defaultable, Movable):
 
 
 def main() raises:
-    # Unknown wire fields are SKIPPED by default (they are still fully
-    # validated on the way past, not blindly hopped over).
+    # Unknown wire fields are SKIPPED by default (their syntax is still
+    # validated on the way past).
     print(from_json[Loose]('{"x": 1, "extra": [1, 2]}').x)  # prints 1
 
     # Opt back in to rejecting them per type.
@@ -406,7 +423,8 @@ def main() raises:
 
 The public entry points raise typed errors rather than a bare `Error`.
 `DeserializationError` carries `.message`, `.kind` (a `DerErrorKind`) and
-`.path`, the wire path to a nested failure; `SerializationError` carries
+`.path`, the declared (not renamed) field names leading to a nested failure;
+`SerializationError` carries
 `.message` and `.kind`. Both are re-exported from `emberjson`.
 
 ```mojo
@@ -562,9 +580,11 @@ or `Lazy[YourType, origin]`): during `from_json` those fields only
 record their byte span, and materialize when you call `.get()`. Like
 simdjson's On Demand API, a lazy array or object is captured by counting
 its brackets, so malformed content inside it is reported by `.get()`, not
-by `from_json`. The struct is parameterized on
-the input's origin, which lets the compiler guarantee the spans cannot
-outlive the source string.
+by `from_json` (which does reject invalid UTF-8 and a backslash outside a
+string in the captured bytes). The struct is parameterized on
+the input's origin, which ties the spans' lifetime to the source string. That
+origin is trusted, not checked: it must be the origin of the string you pass,
+and the string must not be reassigned while the fields are in use.
 
 ```mojo
 from emberjson import from_json, LazyValue, LazyString
@@ -652,10 +672,12 @@ on untrusted input bound the length first, as in
 `@__annotation(Size(0, 1000), Unique())` (checks run in order). To write your
 own check, conform to `FieldCheck` (see emberserde's README).
 
-> Checks only run on struct fields while deserializing. Top-level values,
-> collection elements and values you build yourself are not checked. A check
-> on an `Optional` field fails to compile; write a `Validate` over the
-> `Optional` instead.
+> Checks only run while deserializing: a field's when its struct is read, and a
+> type's own (on a struct, `enum` or `union`) wherever that type is read. Other
+> top-level values and collection elements, and values you build yourself, are
+> not checked. A check meant for the inner value does not work on an `Optional`
+> field: most, like `Range(0, 10)` and `NonEmpty()`, fail to compile, and
+> `Unique()` checks nothing. Write a `Validate` over the `Optional` instead.
 
 #### Data Transformers
 

@@ -1,4 +1,5 @@
 from ._serde.deserializer import from_json_bytes
+from ._deserialize import ParseOptions
 from .value import Value
 from std.hash import Hasher
 
@@ -45,11 +46,13 @@ struct Lazy[
     until `get()`, which re-parses that span through a fresh deserializer.
 
     Validation is simdjson On Demand's "validate what you use": an array or
-    object is captured by counting its brackets along the structural index,
-    so only UTF-8 (checked once by `emberjson.from_json`) and nesting depth
-    are enforced at capture. Malformed content inside it -- `[1 2]`, a bad
-    escape, mismatched brackets -- is raised by `get()`, not `from_json`. A
-    scalar is a single token and is validated as it is captured.
+    object is captured by counting its brackets outside strings, so only
+    UTF-8 (checked over the captured bytes by `emberjson.from_json`),
+    nesting depth and a backslash outside a string (which no JSON holds,
+    and which raises) are enforced at capture. Other malformed content
+    inside it -- `[1 2]`, a bad escape, mismatched brackets -- is raised by
+    `get()`, not `from_json`. A scalar is a single token and is validated
+    as it is captured.
 
     `serialize` does NOT echo the captured span verbatim. emberserde's
     `Serializer` trait has no raw-passthrough hook (only
@@ -116,7 +119,10 @@ struct Lazy[
         _serde_serialize(self._checked_get(), s)
 
     def get(self) raises -> Self.T:
-        return from_json_bytes[Self.T](self._data)
+        # UTF-8 was the capture's to check.
+        return from_json_bytes[Self.T, ParseOptions()._utf8_validated()](
+            self._data
+        )
 
     def __getitem__(self) raises -> Self.T:
         return self.get()

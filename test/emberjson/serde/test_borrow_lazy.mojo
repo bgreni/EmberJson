@@ -116,7 +116,7 @@ def test_raw_bytes_any_accepts_any_shape() raises:
 def test_integer_kind_rejects_float() raises:
     # Fail-fast validation: this is what a single generic `raw_bytes[Any]`
     # would have silently accepted, deferring the error to `get`. Exercises
-    # `Parser._validate_number[integer_only=True]`'s "received a float" path.
+    # `Parser._validate_number[integer_only=True]`'s `found_float` path.
     var wire = String("1.5")
     with assert_raises():
         _ = _borrow[RawKind.Integer](wire)
@@ -275,7 +275,7 @@ def test_serialize_reencodes_rather_than_echoing() raises:
 # -- a knob that lived only on the deleted trait and has no emberserde
 # counterpart (a struct always rides the wire as an object). `Lazy`'s
 # default `kind` is now unconditionally `Map`; a caller wanting a bare
-# array names `RawKind.Seq` explicitly. See the task-8 report.
+# array names `RawKind.Seq` explicitly.
 
 
 # A plain struct, so `Lazy`'s default `kind` (`Map`) is the right one.
