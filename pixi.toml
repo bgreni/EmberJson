@@ -5,7 +5,7 @@ preview = ["pixi-build"]
 description = "A json library for Mojo"
 name = "emberjson"
 platforms = ["osx-arm64", "linux-aarch64", "linux-64"]
-version = "0.6.0"
+version = "0.7.0"
 license = "Apache-2.0"
 license-file = "LICENSE"
 homepage = "https://github.com/bgreni/EmberJson"
@@ -27,17 +27,16 @@ gen_jsonl = "mojo -D ASSERT=all -D GEN_JSONL fuzz.mojo"
 gen_large = "python tools/gen_large_datasets.py"
 check_lock_compilers = "python tools/check_lock_compilers.py"
 float_round_trip = { cmd = "mojo -D ASSERT=all -I . test_float_roundtrip.mojo" }
-demo = { cmd = "mojo -I . reflection_demo.mojo" }
 
 [dependencies]
-emberserde = "==0.2.2"
+emberserde = "==0.2.3"
 mojo = "==1.3.0"
 
 
 
 [package]
 name = "emberjson"
-version = "0.6.0"
+version = "0.7.0"
 
 [package.build]
 backend = { name = "pixi-build-mojo", version = ">=0.2.10.20261221", channels = ["https://prefix.dev/pixi-build-backends", "conda-forge"] }
@@ -50,8 +49,8 @@ mojo-compiler = "==1.3.0"
 # with the mojo pins, here and in the workspace [dependencies] above.
 [package.build-dependencies]
 mojo-compiler = "==1.3.0"
-emberserde = "==0.2.2"
+emberserde = "==0.2.3"
 
 [package.run-dependencies]
 mojo-compiler = "==1.3.0"
-emberserde = "==0.2.2"
+emberserde = "==0.2.3"

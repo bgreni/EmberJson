@@ -1,18 +1,17 @@
-"""Task 7/8 coverage: the public entry points (`parse`, `try_parse`,
-`to_string`, `serialize`, `deserialize`, `try_deserialize`) raise
-emberserde's typed `DeserializationError`/`SerializationError` instead of a
-bare `Error`.
+"""The public entry points (`from_json`, `try_from_json`, `to_json`,
+`to_json_pretty`) use emberserde's typed `DeserializationError`/
+`SerializationError` instead of a bare `Error`.
 
-`parse`/`try_parse` drive EmberJson's hand-written `Parser`
-(`emberjson/_deserialize/parser.mojo`) directly. Since F16 the `Parser`
-raises `DeserializationError` itself, choosing the `DerErrorKind` at the
-failure site, so `emberjson/__init__.mojo` translates nothing on the way
-out -- a duplicate key reaches the caller as `DuplicateField`.
+`from_json[Value]`/`try_from_json[Value]` drive EmberJson's hand-written
+`Parser` (`emberjson/_deserialize/parser.mojo`) directly. The `Parser` raises
+`DeserializationError` itself, choosing the `DerErrorKind` at the failure site,
+so `emberjson/__init__.mojo` translates nothing on the way out -- a duplicate
+key reaches the caller as `DuplicateField`.
 
-`deserialize`/`try_deserialize`/`serialize` ride `emberjson._serde`'s
-`from_json`/`to_json` (Task 8), i.e. emberserde's
-format-agnostic framework over that same `Parser`. Errors there are typed
-at the source: a real `kind`, and a real `path` for a nested failure.
+`from_json`/`try_from_json` into any other type, and `to_json`, ride
+`emberjson._serde`'s `from_json`/`to_json`, i.e. emberserde's format-agnostic
+framework over that same `Parser`. Errors there are typed at the source: a real
+`kind`, and a real `path` for a nested failure.
 
 Sentinel-variable idiom throughout (not `assert_true(False)` inside the
 `try`): Mojo rejects mixing an untyped `Error` raise (what `assert_true`
@@ -36,7 +35,6 @@ from emberjson import (
     to_json,
     to_json_pretty,
     parse_pointer,
-    Document,
     Value,
     DeserializationError,
     SerializationError,
@@ -45,6 +43,7 @@ from emberjson import (
     StrictOptions,
 )
 from emberserde import DenyUnknownFields
+from std.collections import Dict
 from emberjson._serde import from_json as _serde_from_json
 
 
@@ -72,7 +71,7 @@ struct Wrapper(Copyable, Defaultable, Movable):
 struct OneField(Copyable, Defaultable, Movable):
     """One declared field, so every other wire key is routed through the
     framework's skip path -> `EmberJsonStructDe.skip_value` ->
-    `Parser.skip_value`, which has no requested type at all."""
+    `EmberJsonCursor.skip_value`, which has no requested type at all."""
 
     var known: Int
 
@@ -112,7 +111,7 @@ struct Nested(Copyable, Defaultable, Movable):
 
 
 def _invalid_utf8_string() -> String:
-    # `{"a": <overlong-encoded NUL>` -- same technique as
+    # `{<overlong-encoded NUL>` -- same technique as
     # `test/emberjson/parsing/test_utf8.mojo`'s
     # `test_utf8_validation_default_on`: raw bytes viewed through
     # `StringSpan(unsafe_from_utf8=...)`, then materialized into an owned
@@ -126,13 +125,13 @@ def _invalid_utf8_string() -> String:
 
 
 # ===============================================
-# parse / try_parse
+# `from_json[Value]` / `try_from_json[Value]`
 # ===============================================
 
 
 def test_parse_raises_typed_error() raises:
-    # Brief's Step 1 test (task-7-brief.md), adapted to compile under the
-    # typed-raises unification rule described above.
+    # Adapted to compile under the typed-raises unification rule described
+    # above.
     var kind = String("")
     try:
         _ = from_json[Value]("{")
@@ -179,7 +178,7 @@ def test_try_parse_returns_value_on_valid_json() raises:
 
 
 # ===============================================
-# deserialize / try_deserialize
+# `from_json` / `try_from_json` into other types
 # ===============================================
 
 
@@ -211,7 +210,7 @@ def test_deserialize_duplicate_field_reports_duplicate_field_kind() raises:
 
 
 def test_deserialize_ignores_unknown_field_by_default() raises:
-    # BEHAVIOR CHANGE (see CHANGELOG.md). EmberJson's superseded
+    # BEHAVIOR CHANGE. EmberJson's superseded
     # hand-written reflection walker raised `"Unexpected field: z"` for
     # *any* wire key it could not bind. The
     # emberserde framework `deserialize` now rides
@@ -298,7 +297,7 @@ def test_try_deserialize_returns_value_on_valid_input() raises:
 
 
 # ===============================================
-# serialize / to_string
+# `to_json`
 # ===============================================
 
 
@@ -393,7 +392,7 @@ def test_try_deserialize_threads_options_too() raises:
 
 def test_options_default_matches_the_no_options_spelling() raises:
     # Naming the default explicitly must not change anything: guards
-    # against the default drifting away from `parse`'s.
+    # against the default drifting away from `from_json`'s.
     comptime defaults = ParseOptions()
     var a = from_json[Point]('{"x":1,"y":2}')
     var b = from_json[Point, defaults]('{"x":1,"y":2}')
@@ -414,19 +413,16 @@ def test_parse_accepts_invalid_utf8_when_validation_is_off() raises:
     assert_equal(v["x"], 1)
 
 
-def test_the_private_format_layer_does_not_validate_utf8() raises:
-    # `emberjson._serde` is the format layer, not a public entry point:
-    # it hands its input straight to the `Parser`. This asymmetry is
-    # exactly why `from_json`/`to_json` are NOT re-exported
-    # from `emberjson` -- two public spellings of "deserialize" with
-    # different safety properties is a trap.
+def test_the_private_format_layer_validates_utf8() raises:
+    # `emberjson._serde` reads `validate_utf8` as the public entry points do.
     var bad = _invalid_utf8_doc()
-    var p = _serde_from_json[Point](bad)
-    assert_equal(p.x, 1)
-    assert_equal(p.y, 2)
-
+    with assert_raises(contains="Invalid UTF-8 in input"):
+        _ = _serde_from_json[Point](bad)
     with assert_raises(contains="Invalid UTF-8 in input"):
         _ = from_json[Point](bad)
+
+    var p = _serde_from_json[Point, ParseOptions(validate_utf8=False)](bad)
+    assert_equal(p.x, 1)
 
 
 def test_valid_multibyte_input_passes_every_public_entry_point() raises:
@@ -438,7 +434,7 @@ def test_valid_multibyte_input_passes_every_public_entry_point() raises:
 
 
 # ===============================================
-# `serialize` / `to_string` through the facade
+# `to_json` through the facade
 # ===============================================
 
 
@@ -493,8 +489,8 @@ def test_shape_mismatch_is_type_mismatch() raises:
 def test_truncated_bool_literal_is_invalid_value_on_every_target() raises:
     # "tru" does not finish spelling "true": it is malformed JSON, not a
     # well-formed bool of the wrong shape.
-    # `Parser._other_value_opens_here`
-    # (`emberjson/_deserialize/parser.mojo`) confirms the full keyword at
+    # `value_error`
+    # (`emberjson/_deserialize/_parser_helper.mojo`) confirms the full keyword at
     # the cursor before ever calling a `t`/`f`/`n` byte a shape mismatch,
     # so this is `InvalidValue` on every strategy -- not the
     # target-dependent TypeMismatch/InvalidValue split F16 exists to
@@ -693,8 +689,8 @@ def _occurrences(haystack: String, needle: String) -> Int:
 
 def test_signed_garbage_on_the_skip_path_is_invalid_value() raises:
     # `unknown` is not a declared field of `OneField`, so the framework
-    # skips it: `Parser.skip_value` -> `_expect_validated_bytes` ->
-    # `_validate_number`, with no requested type anywhere in sight.
+    # skips it: `EmberJsonCursor.skip_value` -> `_validate_number`, with
+    # no requested type anywhere in sight.
     assert_equal(
         _f16_kind[OneField]('{"known":1,"unknown":-true}'),
         DerErrorKind.InvalidValue,
@@ -715,24 +711,56 @@ def test_unmoved_cursor_still_reports_a_shape_mismatch() raises:
 
 
 # ---------------------------------------------------------------------------
-# Important 2: the tape and pointer layers are typed too, so no entry point
-# re-wraps a typed error into a second kind suffix.
+# Important 2: the pointer layer is typed too, so no entry point re-wraps a
+# typed error into a second kind suffix.
 # ---------------------------------------------------------------------------
 
 
-def test_document_duplicate_key_is_duplicate_field() raises:
+def test_map_duplicate_key_is_duplicate_field() raises:
     # Matches `from_json[Value]` (see
-    # `test_duplicate_key_on_value_is_duplicate_field`); before the tape
-    # was typed this flattened to `InvalidValue`.
+    # `test_duplicate_key_on_value_is_duplicate_field`): reflection's own
+    # duplicate check raises the same kind.
     assert_equal(
-        _f16_kind[Document]('{"a":1,"a":2}'), DerErrorKind.DuplicateField
+        _f16_kind[Dict[String, Int]]('{"a":1,"a":2}'),
+        DerErrorKind.DuplicateField,
     )
 
 
-def test_document_error_carries_exactly_one_kind_suffix() raises:
-    assert_equal(_f16_kind[Document]("[1,"), DerErrorKind.InvalidValue)
-    var rendered = _f16_render[Document]("[1,")
+def test_reflection_error_carries_exactly_one_kind_suffix() raises:
+    # The public `from_json` catches a typed parse's error to re-check
+    # UTF-8, and must hand the same error on, not a re-wrapped one.
+    assert_equal(_f16_kind[List[Int]]("[1,"), DerErrorKind.InvalidValue)
+    var rendered = _f16_render[List[Int]]("[1,")
     assert_equal(_occurrences(rendered, "(InvalidValue)"), 1, rendered)
+
+
+def test_unknown_key_with_control_byte_is_invalid_value() raises:
+    # A key is scanned, and so validated, before it is matched: a raw
+    # control byte in an unknown key is malformed JSON (`InvalidValue`),
+    # as `Value` reports it, even where `DenyUnknownFields` would go on to
+    # reject the key as `UnknownField`.
+    for byte in [Byte(0x00), Byte(0x01), Byte(0x0A), Byte(0x1F)]:
+        var bytes = List[Byte]('{"x":1,"y":2,"z'.as_bytes())
+        bytes.append(byte)
+        bytes.extend('":3}'.as_bytes())
+        var kind = DerErrorKind.Custom
+        var message = String()
+        try:
+            _ = from_json[StrictPoint](StringSpan(unsafe_from_utf8=Span(bytes)))
+        except e:
+            kind = e.kind
+            message = e.message.copy()
+        assert_equal(kind, DerErrorKind.InvalidValue)
+        assert_true("Control characters must be escaped" in message, message)
+        # `Value` raises the same error for the same bytes.
+        try:
+            _ = from_json[Value](StringSpan(unsafe_from_utf8=Span(bytes)))
+        except e:
+            assert_equal(e.message, message)
+    # Without the control byte the key is simply unknown.
+    assert_equal(
+        _f16_kind[StrictPoint]('{"x":1,"y":2,"z":3}'), DerErrorKind.UnknownField
+    )
 
 
 def test_parse_pointer_error_carries_exactly_one_kind_suffix() raises:

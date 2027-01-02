@@ -174,7 +174,7 @@ struct DeepNode(Copyable):
         for i in range(len(copy.children)):
             self.children.append(copy.children[i].copy())
 
-    # Recursive type: an explicit (empty) `__del__` is required so the
+    # Recursive type: an explicit (empty) `__deinit__` is required so the
     # compiler will synthesize the destructor/move (fields still destroyed
     # automatically afterward).
     def __deinit__(deinit self):

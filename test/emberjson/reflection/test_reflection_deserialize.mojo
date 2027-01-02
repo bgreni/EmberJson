@@ -286,7 +286,7 @@ def _deserialize_with_extras() raises -> Foo[23, 234.23]:
 # fixtures. Both pinned `JsonDeserializable.deserialize_as_array` -- an
 # opt-in that made a struct read from `[1, 2]` instead of `{"x":1,"y":2}`.
 # It lived only on the deleted trait and has no emberserde counterpart: a
-# struct always rides the wire as a JSON object. See the task-8 report.
+# struct always rides the wire as a JSON object.
 
 
 @fieldwise_init
@@ -348,11 +348,11 @@ def test_simd_bool_round_trips_through_json() raises:
     assert_equal(from_json[SIMD[DType.bool, 1]](to_json(v)), v)
 
 
-def test_index_storage_boundary() raises:
-    # Around the size where the cursor's index moves from inline storage
-    # to the heap, with the densest index there is (every non-space byte
-    # a structural), the same documents parse the same, and a truncated
-    # one is still rejected.
+def test_dense_documents_across_sizes() raises:
+    # The densest input there is (every non-space byte a token of its own)
+    # at a run of sizes around a kilobyte, each padded with a different
+    # amount of trailing whitespace: the same documents parse the same,
+    # and a truncated one is still rejected.
     for size in range(1000, 1040):
         var k = (size - 1) // 2
         var s = String("[")
@@ -368,6 +368,71 @@ def test_index_storage_boundary() raises:
             not try_from_json[List[Int]](String(s[byte = 0 : 2 * k])),
             String("accepted a truncated document of ", size, " bytes"),
         )
+
+
+struct Spaced(Defaultable, Movable):
+    var id: Int
+    var name: String
+    var tags: List[String]
+    var pt: Tuple[Float64, Float64]
+    var kids: List[Dict[String, Optional[Bool]]]
+
+    def __init__(out self):
+        self.id = 0
+        self.name = ""
+        self.tags = []
+        self.pt = (0.0, 0.0)
+        self.kids = []
+
+
+def test_irregular_whitespace() raises:
+    # The cursor guesses a whitespace run's length from the last run at the
+    # same nesting depth and the one outside it, and scans the run only
+    # when the guess is wrong. Whatever runs separate the tokens --
+    # indents that repeat, grow, shrink, tabs, `\r\n`, blank lines -- the
+    # parse must be the one the minified text gives.
+    var tokens: List[String] = [
+        "{", '"id"', ":", "7", ",", '"name"', ":", '"a b"', ",", '"tags"',
+        ":", "[", '"x"', ",", '"y"', "]", ",", '"pt"', ":", "[", "1.5", ",",
+        "-2", "]", ",", '"kids"', ":", "[", "{", '"k"', ":", "true", "}",
+        ",", "{", "}", ",", "{", '"k"', ":", "null", "}", "]", ",", '"zz"',
+        ":", "{", '"q"', ":", "[", "1", ",", "[", "]", "]", "}", "}",
+    ]  # fmt: skip
+    var runs: List[String] = [
+        "", "", " ", "  ", "\n", "\n ", "\n    ", "\n    ", "\n        ",
+        "\n" + String(" ") * 12, "\n" + String(" ") * 37,
+        "\n" + String(" ") * 300, "\r\n  ", "\t", "\n\t\t", " \n  ",
+        "\n\n    ", "\n   \n",
+    ]  # fmt: skip
+    var minified = String()
+    for t in tokens:
+        minified += t
+    var want = to_json(from_json[Spaced](minified))
+    var want_value = to_json(from_json[Value](minified))
+    assert_equal(want, '{"id":7,"name":"a b","tags":["x","y"],"pt":[1.5,-2.0],"kids":[{"k":true},{},{"k":null}]}')  # fmt: skip
+
+    var seed: UInt64 = 2024
+    for round in range(400):
+        var doc = String()
+        for t in tokens:
+            seed = seed * 6364136223846793005 + 1442695040888963407
+            # Early rounds draw from the first few runs only, so that runs
+            # repeat (and the guesses hold) as well as differ.
+            var choices = len(runs) if round >= 200 else 3 + round % 6
+            doc += runs[Int((seed >> 33) % UInt64(choices))]
+            doc += t
+        seed = seed * 6364136223846793005 + 1442695040888963407
+        doc += runs[Int((seed >> 33) % UInt64(len(runs)))]
+        assert_equal(to_json(from_json[Spaced](doc)), want, repr(doc))
+        assert_equal(to_json(from_json[Value](doc)), want_value, repr(doc))
+
+    # A control byte is not whitespace, wherever in a run it sits.
+    for bad in ["\n  \x01  ", "\x00", "\n    \x0b", " \x7f"]:
+        var doc = String()
+        for i in range(len(tokens)):
+            doc += bad if i == 9 else "\n    "
+            doc += tokens[i]
+        assert_false(Bool(try_from_json[Spaced](doc)), repr(doc))
 
 
 def main() raises:

@@ -1,7 +1,6 @@
 from .value import Value
 from .utils import write
 from std.collections import List
-from std.utils import Variant
 from .object import Object
 from .array import Array
 from std.sys.intrinsics import unlikely
@@ -70,7 +69,20 @@ def unescape(token: StringSpan) raises -> String:
     return out^
 
 
-comptime PointerToken = Variant[String, Int]
+union PointerToken(Copyable):
+    """One reference token of a JSON Pointer: an array index if it is spelled
+    like one, else an object key."""
+
+    case key(String)
+    case index(Int)
+
+    def to_key(self) -> String:
+        """The token as an object key; an index is its decimal spelling."""
+        match self:
+            case .key(ref key):
+                return key
+            case .index(index):
+                return String(index)
 
 
 struct PointerIndex(Copyable, Movable):
@@ -102,12 +114,12 @@ struct PointerIndex(Copyable, Movable):
                 # Leading zero check
                 if raw != "0" and raw.startswith("0"):
                     # Treat as String key, because it's invalid as Array index but valid Object key
-                    self.tokens.append(PointerToken(raw))
+                    self.tokens.append(PointerToken.key(raw))
                 else:
-                    self.tokens.append(PointerToken(idx))
+                    self.tokens.append(PointerToken.index(idx))
             except:
                 # Not a valid int, treat as String
-                self.tokens.append(PointerToken(raw))
+                self.tokens.append(PointerToken.key(raw))
 
     def __init__(out self, var tokens: List[PointerToken]):
         self.tokens = tokens^
@@ -147,16 +159,14 @@ def _resolve_ref(
             return _resolve_ref(ptr[], tokens, idx)
         case _:
             pass
-    var token = tokens[idx]
-    if token.isa[String]():
-        raise Error(
-            "Primitive value cannot be traversed with key: " + token[String]
-        )
-    else:
-        raise Error(
-            "Primitive value cannot be traversed with index: "
-            + String(token[Int])
-        )
+    match tokens[idx]:
+        case .key(ref key):
+            raise Error("Primitive value cannot be traversed with key: " + key)
+        case .index(index):
+            raise Error(
+                "Primitive value cannot be traversed with index: "
+                + String(index)
+            )
 
 
 def _resolve_ref(
@@ -166,16 +176,7 @@ def _resolve_ref(
         # Unreachable: `_resolve_ref(Value)` returns before dispatching here.
         raise Error("Cannot resolve reference to Object root")
 
-    var token = tokens[idx]
-    var key: String
-
-    if token.isa[String]():
-        key = token[String]
-    elif token.isa[Int]():
-        key = String(token[Int])
-    else:
-        raise Error("Unknown token type")
-
+    var key = tokens[idx].to_key()
     if key in obj:
         # obj[key] returns ref [obj._data] Value
         # We need ref [obj] Value.
@@ -192,12 +193,12 @@ def _resolve_ref(
     if unlikely(idx >= len(tokens)):
         raise Error("Cannot resolve reference to Array root")
 
-    var token = tokens[idx]
     var i: Int
-    if token.isa[Int]():
-        i = token[Int]
-    else:
-        raise Error("Invalid array index: " + token[String])
+    match tokens[idx]:
+        case .index(index):
+            i = index
+        case .key(ref key):
+            raise Error("Invalid array index: " + key)
 
     var arr_len = len(arr)
     if unlikely(i >= arr_len):

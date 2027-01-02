@@ -1,10 +1,14 @@
 """Every error EmberJson's parsers raise, in one place.
 
-The `Value` and `Document` parsers, the validator behind skips and `Lazy`,
-the reflection deserializer and JSON Pointer each detect errors in their own
-walk and raise them through these constructors, so the same malformed input
-gets the same message and `DerErrorKind` whichever reads it
-(`test/emberjson/test_error_parity.mojo` checks that).
+The `Value` parser, the validator behind skips, and the reflection
+deserializer each detect errors in their own walk and raise them
+through these constructors, so the same malformed input gets the same
+message and `DerErrorKind` whichever reads it
+(`test/emberjson/test_error_parity.mojo` checks that). A `Lazy` array or
+object capture only counts brackets, so it is held to the same verdict once
+`.get()` runs, not the same error. JSON Pointer raises
+through them too; `test/emberjson/parsing/test_parse_pointer.mojo` covers
+its errors.
 
 All are `@no_inline`: they sit on failure branches, and formatting a message
 inline would bloat the hot loops they are called from.
@@ -61,13 +65,6 @@ def expected_separator(close: Byte, found: Byte) -> DeserializationError:
         + shown(close)
         + ", received: "
         + shown(found)
-    )
-
-
-@no_inline
-def expected_token(expected: Byte, found: Byte) -> DeserializationError:
-    return _invalid(
-        String("Expected ") + shown(expected) + ", received: " + shown(found)
     )
 
 
@@ -179,13 +176,6 @@ def lone_surrogate() -> DeserializationError:
 @no_inline
 def invalid_codepoint() -> DeserializationError:
     return _invalid("Invalid unicode")
-
-
-@no_inline
-def malformed_string() -> DeserializationError:
-    """A string the index and the scanner delimit differently; not
-    expected in practice."""
-    return _invalid("Invalid string")
 
 
 # --- numbers --------------------------------------------------------------------

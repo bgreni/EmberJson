@@ -51,8 +51,8 @@ struct AB(Copyable, Defaultable, Movable):
 # after their punctuation (e.g. `` `"` ``, `` `{` ``) — to declare a field
 # whose real name is the 3-byte string `a"b`. `reflect[T].field_names()`
 # reports that literal name, so the wire key `"a\"b"` (JSON's `\"` escape
-# for a literal quote) only binds to this field if `expect_field_name`
-# actually decodes the escape before matching.
+# for a literal quote) only binds to this field if
+# `EmberJsonCursor.resolve_key` decodes the escape before matching.
 @fieldwise_init
 struct WithEscapedField(Copyable, Defaultable, Movable):
     var `a"b`: Int

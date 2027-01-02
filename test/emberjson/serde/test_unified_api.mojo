@@ -7,7 +7,6 @@ from std.testing import (
     TestSuite,
 )
 from emberjson import (
-    Document,
     ParseOptions,
     Value,
     from_json,
@@ -48,17 +47,6 @@ def test_value_round_trips() raises:
     assert_equal(to_json(v), SAMPLE)
 
 
-def test_document_round_trips() raises:
-    var d = from_json[Document](SAMPLE)
-    assert_equal(d.to_string(), SAMPLE)
-
-
-def test_document_takes_the_padded_path() raises:
-    var wire = '{"k":"' + String("PADDING_") * 40 + '"}'
-    assert_true(wire.byte_length() > PAD_INPUT_THRESHOLD)
-    assert_equal(from_json[Document](wire).to_string(), wire)
-
-
 def test_reflected_struct_round_trips() raises:
     var p = from_json[Point]('{"x":3,"y":4}')
     assert_equal(p.x, 3)
@@ -75,15 +63,9 @@ def test_invalid_utf8_rejected_for_value() raises:
         _ = from_json[Value](_invalid_utf8_wire())
 
 
-def test_invalid_utf8_rejected_for_document() raises:
-    with assert_raises(contains="Invalid UTF-8"):
-        _ = from_json[Document](_invalid_utf8_wire())
-
-
 def test_invalid_utf8_rejected_for_reflection() raises:
-    # Pins the guarantee for the unified entry point: `from_json` runs the
-    # UTF-8 check once, up front, and every dispatch strategy -- Value,
-    # Document, and reflection alike -- sees it.
+    # Pins the guarantee for the unified entry point: `from_json` checks
+    # UTF-8 on every dispatch strategy, `Value` and reflection alike.
     with assert_raises(contains="Invalid UTF-8"):
         _ = from_json[Point](_invalid_utf8_wire())
 
@@ -119,11 +101,6 @@ def test_options_reach_the_parser() raises:
 def test_try_from_json_value() raises:
     assert_true(try_from_json[Value]('{"a":1}'))
     assert_false(try_from_json[Value]("{not json"))
-
-
-def test_try_from_json_document() raises:
-    assert_true(try_from_json[Document]('{"a":1}'))
-    assert_false(try_from_json[Document]("{not json"))
 
 
 def test_try_from_json_struct() raises:
@@ -186,10 +163,6 @@ def test_from_json_does_not_relocate_a_literal_backed_string() raises:
 
 def test_to_json_value() raises:
     assert_equal(to_json(from_json[Value](SAMPLE)), SAMPLE)
-
-
-def test_to_json_document() raises:
-    assert_equal(to_json(from_json[Document](SAMPLE)), SAMPLE)
 
 
 def test_to_json_reflected_struct() raises:

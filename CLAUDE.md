@@ -12,7 +12,7 @@ pixi run build         # Build emberjson.mojoc
 pixi run format        # Format code (mojo format -l 80 .)
 pixi run bench         # Run benchmarks
 pixi run fuzz          # Run fuzzing tests
-pixi run precommit     # format + test + fuzz + python_compat
+pixi run precommit     # check_lock_compilers + format + test + python_compat + fuzz
 ```
 
 **Evaluating peformance changes**
@@ -60,21 +60,29 @@ All JSON data is represented as this unified type. Read payloads with
 - **`emberjson/array.mojo`**, **`object.mojo`** — collection types
 - **`emberjson/_deserialize/`** — parsing pipeline:
   - `parser.mojo` — hand-written recursive descent parser
+  - `_scan.mojo` — raw byte scanners (whitespace, plain string runs,
+    delimiter-only value skips) shared by the reflection cursor and
+    `parse_pointer`; every wide load is gated on the bytes left
+  - `query.mojo` — `parse_pointer`, a single pass that parses only the target
   - `slow_float_parse.mojo` — fallback float parsing
-  - `tables.mojo` — lookup tables for character classification
+  - `tables.mojo` — power-of-ten and power-of-five tables for float parsing
 - **`emberjson/_serde/`** — the JSON format layer for
-  [emberserde](../emberserde) (a path dependency), which supplies the
+  [emberserde](https://github.com/bgreni/EmberSerde) (pinned in
+  `pixi.toml`, published on mojo-forge), which supplies the
   format-agnostic `Serializable`/`Deserializable` framework and reflection
   defaults:
   - `serializer.mojo` — `EmberJsonSerializer` + `to_json`
-  - `deserializer.mojo` — `EmberJsonDeserializer` + `from_json`: walks the
-    SIMD structural index (`EmberJsonCursor`) token by token, with the
-    hand-written `Parser` reading scalars
+  - `deserializer.mojo` — `EmberJsonDeserializer` + `from_json`: one pass
+    over the caller's unpadded input (`EmberJsonCursor`, glaze style: no
+    index, no copy), with the hand-written `Parser` reading numbers and
+    raising errors
 - **`emberjson/_deserialize/_errors.mojo`** — every parse error message.
-  Each engine (`Value`, `Document`, reflection, the skip validator,
-  JSON Pointer) detects errors in its own walk and raises these shared
-  constructors; `test/emberjson/test_error_parity.mojo` checks that they
-  raise the same error for the same malformed input. A `Lazy` array/object
+  Each engine (`Value`, reflection, the skip validator) detects errors in
+  its own walk and raises these shared constructors;
+  `test/emberjson/test_error_parity.mojo` checks that they raise the same
+  error for the same malformed input. JSON Pointer raises through the same
+  constructors; its errors are covered by
+  `test/emberjson/parsing/test_parse_pointer.mojo`. A `Lazy` array/object
   capture only counts brackets (simdjson On Demand style), so it is held to
   the same verdict once `.get()` runs, not the same error
 - **`emberjson/teju/`** — Teju Jagua float-to-string algorithm (large lookup tables in `tables.mojo`)
@@ -101,9 +109,8 @@ to_json[pretty, indent](value)         # → String (raises SerializationError)
 to_json_pretty[indent](value)          # → String, indented
 
 # T selects the strategy at compile time:
-#   Value    → hand-written recursive-descent parser, mutable variant
-#   Document → immutable tape, no per-node allocation, fastest full parse
-#   other    → emberserde reflection
+#   Value    → hand-written recursive-descent parser, mutable union
+#   other    → emberserde reflection, single pass
 
 parse_pointer[options](s, "/a/b/0")    # → Value (only the target is parsed)
 try_parse_pointer[options](s, path)    # → Optional[Value]

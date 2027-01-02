@@ -1,14 +1,12 @@
 # Every parse engine must reject a malformed input with the same error: the
 # same message and `DerErrorKind`, built by the shared constructors in
 # `emberjson/_deserialize/_errors.mojo`. The `Value` parser is the reference;
-# each case also runs through
-#   - `Document`, whose tape builder walks bytes below
-#     `PAD_INPUT_THRESHOLD` and the structural index above it;
-#   - reflection into a type that matches the input's shape, which walks
-#     the structural index and reads scalars inline away from the end of
-#     the input;
+# each case also runs through reflection into a type that matches the
+# input's shape, which reads the bytes in a single pass of its own and
+# reads scalars inline away from the end of the input;
 # as written, padded with leading whitespace, padded with trailing
-# whitespace (both past the threshold), and as a field (`{"v": ...`), where
+# whitespace (both past `PAD_INPUT_THRESHOLD`, where `Value` parses a
+# padded copy), and as a field (`{"v": ...`), where
 # reflection reads it through a struct. (Reflection also prepends the field
 # path, which is not compared.) The field is followed by
 # `#`, which no token can take in, rather than by `}`, which could complete
@@ -20,14 +18,14 @@
 # judged by its first byte (`12x` read as a list is a mismatch).
 #
 # A `Lazy` capture counts an array's or object's brackets and validates
-# nothing inside (simdjson On Demand's "validate what you use"), so it is
+# nothing inside ("validate what you use"), so it is
 # held to `Value`'s verdict, not its error: captured as the root or as a
 # field and then read with `get()`, every malformed input is rejected.
 
 from std.testing import assert_equal, assert_false, assert_true, TestSuite
 from std.collections import Dict
 from std.utils import Variant
-from emberjson import from_json, Value, Document, ParseOptions
+from emberjson import from_json, Value, ParseOptions
 from emberjson.lazy import LazyValue
 from emberjson.utils import PAD_INPUT_THRESHOLD
 from emberserde.utils import Base
@@ -104,7 +102,6 @@ def _check[
     for input in [json, pad + json, json + pad]:
         var want = _outcome[Value, options](input)
         assert_true(want != "accepted", String("Value accepts: ", repr(input)))
-        _same[Document, options](input, want, "Document")
         assert_false(
             _lazy_accepts[options](input, False),
             String("Lazy accepts: ", repr(input)),
@@ -114,7 +111,6 @@ def _check[
         var field = String('{"v": ', input, "#")
         want = _outcome[Value, options](field)
         assert_true(want != "accepted", String("Value accepts: ", repr(field)))
-        _same[Document, options](field, want, "Document")
         _same[Wrap[T], options](field, want, "reflection")
         assert_false(
             _lazy_accepts[options](field, True),
@@ -185,6 +181,9 @@ def test_numbers() raises:
     _check[F]("[1.5,]")
     _check[Float64]("1.5 2")
     _check[Float64]("1.5e")
+    _check[Float64]("1.5x")
+    _check[Float64]("1e5x")
+    _check[Float32]("1.5x")
 
 
 def test_literals() raises:
@@ -266,8 +265,8 @@ def test_structs() raises:
 
 
 def test_struct_keys() raises:
-    # A malformed key can pair quotes differently in the structural index
-    # (`\:` escapes the colon there), so the key is judged before the colon.
+    # A malformed key is judged before the colon after it (a scanner that
+    # only paired quotes would take `\:` for an escape and run on).
     _check[Pair]('{"a\\:1}')
     _check[Pair]('{"a\\:1, "b": 2}')
     _check[Pair]('{"a\\u12G4": 1}')
@@ -285,8 +284,26 @@ def test_struct_reordered() raises:
     _check[Pair]('{"b":1,"a"2}')
 
 
+def test_control_bytes_at_every_position() raises:
+    # Every control byte, 0x1F included, wherever the string scan meets it:
+    # in its first word, in a 16-byte chunk, in the tail. Read as a map's
+    # value, and skipped as a field `Wrap` does not have.
+    comptime D = ParseOptions()
+    for c in [0x00, 0x01, 0x08, 0x09, 0x0A, 0x0D, 0x1E, 0x1F]:
+        for n in range(41):
+            for i in range(n + 1):
+                var s = String('{"k":"', "x" * i, chr(c), "x" * (n - i), '"}')
+                var want = _outcome[Value, D](s)
+                assert_true("Control characters must be escaped" in want)
+                _same[Dict[String, String], D](s, want, "reflection")
+                _same[Wrap[Int64], D](s, want, "the skip")
+    # 0x20 and 0x7F are not control bytes.
+    var plain = '[" a\x7fbcdefghijklmnopqrstuvwxyz"]'
+    assert_equal(_outcome[List[String], D](plain), "accepted")
+
+
 def test_skipped_fields() raises:
-    # An unknown field's value goes through the `Parser`'s validating skip.
+    # An unknown field's value goes through `EmberJsonCursor.skip_value`.
     _check[Pair]('{"a":1,"z":[1 2],"b":2}')
     _check[Pair]('{"a":1,"z":[1,],"b":2}')
     _check[Pair]('{"a":1,"z":{"q" 1},"b":2}')
@@ -296,6 +313,7 @@ def test_skipped_fields() raises:
     _check[Pair]('{"a":1,"z":"ab\\q","b":2}')
     _check[Pair]('{"a":1,"z":1x,"b":2}')
     _check[Pair]('{"a":1,"z":1.e5,"b":2}')
+    _check[Pair]('{"a":1,"z":+1,"b":2}')
     _check[Pair]('{"a":1,"z":[1')
 
 
@@ -338,6 +356,47 @@ def test_enums() raises:
     _check[E]('{"Bool":tru}')
     _check[E]("{1:true}")
     _check[E]('{"Bo\\ql":true}')
+    _check[E]('{"Bool":true,')
+    _check[E]('{"Bool":true,#')
+    _check[E]('{"Bool":true,"b')
+    _check[E]('{"Bool":true,"b" 1}')
+    _check[E]('{"Bool":true,"b":}')
+
+
+enum Ink:
+    case none
+    case red
+
+
+union Paint(Writable):
+    case none()
+    case rgb(Int64, Int64)
+
+
+def test_enum_and_union_declarations() raises:
+    _check[Ink]('"no')
+    _check[Ink]('"none')
+    _check[Ink]('"none" x')
+    _check[Ink]('"no\\qne"')
+    _check[Ink]("nul")
+    _check[Paint]("{")
+    _check[Paint]('{"none"')
+    _check[Paint]('{"none" []}')
+    _check[Paint]('{"none":nul}')
+    _check[Paint]('{"none":[')
+    _check[Paint]('{"none":[x]}')
+    _check[Paint]('{"none":[}')
+    _check[Paint]('{"none":[]')
+    _check[Paint]('{"none":[],}')
+    _check[Paint]('{"none":[] x}')
+    _check[Paint]('{"rgb":[1,2}')
+    _check[Paint]('{"rgb":[1,2]')
+    _check[Paint]('{"rgb":[1,2,]}')
+    _check[Paint]('{"rgb":[1,2,x]}')
+    _check[Paint]("{1:[]}")
+    _check[Paint]('{"nope" 1}')
+    _check[Paint]('{"no\\u0070e" 1}')
+    _check[Paint]('{"none":[],"b":x}')
 
 
 comptime _INTERESTING: StaticString = ',:"\\ 0-.e}]{[xnt\x01'
@@ -368,8 +427,8 @@ def _mutations(s: String) -> List[String]:
 
 def test_mutations_across_parsers() raises:
     # The parsers that read any JSON agree on every mutation of these
-    # documents, accepted or not: `Document` exactly, a `Lazy` capture and
-    # its `get()` in verdict (see the top of the file).
+    # documents, accepted or not: a `Lazy` capture and its `get()` in
+    # verdict (see the top of the file).
     var docs: List[String] = [
         '{"a":[1,-2.5e3,true,null],"b":{"c":"x\\n\\u00e9"},"d":[]}',
         '[{"k":"\\uD834\\uDD1E"},[0.5,[false]],"",{}]',
@@ -382,7 +441,6 @@ def test_mutations_across_parsers() raises:
         for m in _mutations(doc):
             for input in [m, pad + m, m + pad]:
                 var want = _outcome[Value, ParseOptions()](input)
-                _same[Document, ParseOptions()](input, want, "Document")
                 assert_equal(
                     _lazy_accepts[ParseOptions()](input, False),
                     want == "accepted",
@@ -401,11 +459,11 @@ struct Skipper(Defaultable, Movable):
 
 
 def test_mutations_through_skipped_field() raises:
-    # Reflection skips an unknown field's value on the structural index;
-    # it agrees with `Value` on every mutation of these documents written
-    # as that value, accepted or not, except for the limits a skip does not
-    # check. Padded past the index's inline capacity
-    # as well, so both index stores are walked.
+    # Reflection skips an unknown field's value with its own validating
+    # walk; it agrees with `Value` on every mutation of these documents
+    # written as that value, accepted or not, except for the limits a skip
+    # does not check. Padded as well, so the skip also ends far from the
+    # end of the input.
     var docs: List[String] = [
         '{"a":[1,-2.5e3,true,null],"b":{"c":"x\\n\\u00e9"},"d":[]}',
         '[{"k":"\\uD834\\uDD1E"},[0.5,[false]],"",{}]',

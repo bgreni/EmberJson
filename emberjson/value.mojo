@@ -108,7 +108,8 @@ union Value(JsonValue, Sized):
     """A JSON number above `Int64.max` that fits in an unsigned 64-bit
     integer."""
     case float(Float64)
-    """A JSON number with a fraction or an exponent."""
+    """A JSON number with a fraction or an exponent, or an integer outside the
+    `Int64` and `UInt64` ranges."""
     case string(String)
     """A JSON string."""
     case bool(Bool)

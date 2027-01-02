@@ -36,7 +36,7 @@ def test_empty_structures() raises:
 
 def test_duplicate_keys() raises:
     # Lenient parsing collapses duplicates with last-write-wins, matching dict
-    # literal and `__setitem__` semantics (and RFC 8259's recommendation).
+    # literal and `__setitem__` semantics.
     var s = '{"a": 1, "a": 2}'
     var json = from_json[
         Value, ParseOptions(strict_mode=StrictOptions.LENIENT)

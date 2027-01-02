@@ -425,9 +425,8 @@ def test_string_and_grammar_cases() raises:
         "{1:2}",
         "{}",
     ]
-    # Raw control bytes: stage 1 does not flag them, so the index path must
-    # catch them in every string it takes verbatim (values, map keys) and
-    # in keys that match no field.
+    # Raw control bytes: the cursor must catch them in every string it
+    # takes verbatim (values, map keys) and in keys that match no field.
     maps.append('{"a\nb":1}')
     maps.append('{"a\x01":1}')
     maps.append('{"ok":1,"\tb":2}')

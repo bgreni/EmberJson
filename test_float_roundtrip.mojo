@@ -3,7 +3,7 @@
 These tests are intentionally NOT under test/emberjson/ so the regular
 `pixi run test` runner does not pick them up. Run them with:
 
-    pixi run stress
+    pixi run float_round_trip
 
 Expected runtimes (optimised build):
   Float16 exhaustive  — ~65 536 values     — < 1 second

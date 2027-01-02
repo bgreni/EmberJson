@@ -5,15 +5,10 @@ from emberjson import (
     Object,
     Value,
     Null,
-    Parser,
-    ParseOptions,
-    Document,
+    LazyValue,
     is_valid_utf8,
 )
-from emberjson._deserialize.tape import TapeSink, _Arena, parse_document_tape
-from emberjson._deserialize.tape_indexed import parse_document_tape_indexed
 from emberjson._utf8 import _is_valid_utf8_scalar
-from emberjson.utils import PaddedBuffer
 from std.testing import assert_equal
 from std.testing.prop.strategy import Strategy, Rng
 from std.testing.prop.strategy.string_strategy import _StringStrategy
@@ -65,10 +60,7 @@ struct JsonStringStrategy(Movable, Strategy):
             raise Error("Invalid choice")
 
     def gen_string(self, mut rng: Rng) raises -> String:
-        # The stdlib string strategy. The pinned nightly ships the strategy
-        # struct but not yet the `String.strategy(...)` extension sugar;
-        # switch to `String.strategy(unicode=False, only_printable=True)`
-        # once the toolchain resolves it.
+        # The stdlib string strategy.
         var strat = _StringStrategy(
             min_len=0, max_len=20, unicode=False, only_printable=True
         )
@@ -94,51 +86,67 @@ def coin_flip(mut rng: Rng) raises -> Bool:
     return rng.rand_bool()
 
 
-def _tape_doc[indexed: Bool](s: StringSpan) raises -> Document:
-    """Builds a Document through one specific tape engine (padding even
-    tiny inputs so both engines run on every fuzz case)."""
-    var sink = TapeSink(
-        tape_capacity=s.byte_length() // 3 + 8,
-        strings_capacity=s.byte_length() // 2 + 16,
-    )
-    var buf = PaddedBuffer(s.as_bytes())
-    var p = Parser[options=ParseOptions()._padded()](padded=buf)
-    comptime if indexed:
-        parse_document_tape_indexed(p, sink)
-    else:
-        parse_document_tape(p, sink)
-    var tape = List[UInt64]()
-    var strings = _Arena(capacity=0)
-    swap(tape, sink.tape)
-    swap(strings, sink.strings)
-    return Document(tape^, strings^, False)
+@fieldwise_init
+struct _SkipsAll(Defaultable, Movable):
+    """Binds no key, so every member's value goes through reflection's
+    validating skip."""
+
+    var unused_: Optional[Int]
+
+    def __init__(out self):
+        self.unused_ = None
+
+
+def _outcome[T: Movable & Deinitable](s: StringSpan) -> String:
+    """How `from_json[T]` ends on `s`: "accepted", or the error."""
+    try:
+        _ = from_json[T](s)
+    except e:
+        return String(e.kind, ": ", e.message)
+    return "accepted"
 
 
 def check_engines_agree(s: StringSpan) raises:
-    """Differential oracle: the byte-walk and index-driven tape engines
-    must return the same accept/reject verdict on any input and, on
-    accept, byte-identical serialization."""
-    var ok_walk: Bool
-    var out_walk = String()
-    try:
-        var d = _tape_doc[False](s)
-        out_walk = to_json(d)
-        ok_walk = True
-    except:
-        ok_walk = False
+    """Differential oracle for the single-pass reflection cursor.
 
-    var ok_idx: Bool
-    var out_idx = String()
-    try:
-        var d = _tape_doc[True](s)
-        out_idx = to_json(d)
-        ok_idx = True
-    except:
-        ok_idx = False
+    It must return the `Value` parser's accept/reject verdict on any input,
+    both ways it takes in a value it does not read:
 
-    assert_equal(ok_walk, ok_idx)
-    if ok_walk:
-        assert_equal(out_walk, out_idx)
+    - captured in a `Lazy` and read back with `get()` (a capture only
+      counts brackets, so the two together are what validates), which on
+      accept must also serialize identically;
+    - skipped as the value of an unknown field. A skip checks neither
+      duplicate keys nor a float's range, so those two rejections are not
+      held against it.
+    """
+    var want = String()
+    var ok = True
+    try:
+        want = to_json(from_json[Value](s))
+    except:
+        ok = False
+
+    var lazy_out = String()
+    var lazy_ok = True
+    try:
+        lazy_out = to_json(from_json[LazyValue[ImmAnyOrigin]](s).get())
+    except:
+        lazy_ok = False
+    assert_equal(lazy_ok, ok)
+    assert_equal(lazy_out, want)
+
+    var field = List[Byte]('{"z":'.as_bytes())
+    field.extend(s.as_bytes())
+    field.extend("}".as_bytes())
+    var wrapped = StringSpan(unsafe_from_utf8=Span(field))
+    var as_value = _outcome[Value](wrapped)
+    if not (
+        as_value.startswith("DuplicateField")
+        or as_value.endswith("Infinite float")
+    ):
+        assert_equal(
+            _outcome[_SkipsAll](wrapped) == "accepted", as_value == "accepted"
+        )
 
 
 def _mutate(s: StringSpan, mut rng: Rng) raises -> List[Byte]:
@@ -193,7 +201,7 @@ def test_parse(var s: String) raises:
             # But don't enforce failure on the off chance this slicing happens to
             # produce valid json.
             pass
-        # The two tape engines must agree even on garbage.
+        # The engines must agree even on garbage.
         check_engines_agree(corrupted)
         # Byte-mutated variants reach the escape / control-char /
         # UTF-8 validators that slicing alone cannot.

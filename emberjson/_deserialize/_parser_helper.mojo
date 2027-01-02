@@ -2,7 +2,6 @@ from emberjson.utils import (
     BytePtr,
     CheckedPointer,
     select,
-    ByteVec,
     StackArray,
     lut,
     to_string,
@@ -19,7 +18,6 @@ from ._errors import (
     lone_surrogate,
     invalid_codepoint,
     invalid_escape,
-    control_character,
 )
 from std.memory import unsafe_memcpy
 from emberjson.simd import SIMDBool, SIMD8_WIDTH, SIMD8xT
@@ -57,7 +55,6 @@ from emberjson.constants import (
     `]`,
     `{`,
     `}`,
-    acceptable_escapes,
 )
 from std.memory.unsafe import bitcast, pack_bits
 from std.bit import count_trailing_zeros
@@ -188,8 +185,8 @@ def _gen_token_end_table(out t: StackArray[Bool, 256]):
     t = StackArray[Bool, 256](fill=False)
     # NUL is deliberately NOT in this table. It terminates a token only
     # when it is `PaddedBuffer`'s padding rather than a byte of the
-    # input, which the table alone cannot tell apart; `_check_token_end`
-    # settles that case against the logical end-of-input.
+    # input, which the table alone cannot tell apart; the caller settles
+    # that case against the logical end-of-input.
     t.unsafe_get(Int(` `)) = True
     t.unsafe_get(0x09) = True
     t.unsafe_get(0x0A) = True
@@ -209,10 +206,10 @@ comptime _TOKEN_END_OK: StackArray[Bool, 256] = _gen_token_end_table()
 @always_inline
 def glued(prev: Byte, b: Byte) -> Bool:
     """Whether `b`, read right after `prev`, is glued to a number or literal
-    that `prev` ends (`12x`, `truex`). A byte-by-byte walker sees such a
-    byte where it expects a separator, an index walker as a token that does
-    not end; both report `after_value`. Numbers end in a digit, literals in
-    `e` or `l`; a string or container end is never glued."""
+    that `prev` ends (`12x`, `truex`): whoever sees such a byte, where it
+    expects a separator or the end of the token, reports `after_value`.
+    Numbers end in a digit, literals in `e` or `l`; a string or container
+    end is never glued."""
     return (isdigit(prev) or prev == `e` or prev == `l`) and not lut[
         _TOKEN_END_OK
     ](Int(b))
@@ -262,62 +259,31 @@ def value_error(
     return invalid_value(c)
 
 
-@no_inline
-def check_string_body(p: BytePtr, n: Int) raises DeserializationError:
-    """Raises the first error in the `n` string-body bytes at `p`, in the
-    order `Parser.scan_string` meets them: a backslash followed by no
-    escape name, or a raw control byte. (A backslash on the last byte is
-    left to the caller, whose `n` ends before its escape name.)
-
-    For walkers whose fast checks only learn that a string is bad -- an
-    index that never closes it, a control byte somewhere inside -- so
-    they report the error the byte walk does.
-    """
-    var i = 0
-    while i < n:
-        var c = p[unsafe_offset=i]
-        if c == `\\`:
-            i += 1
-            if i < n and p[unsafe_offset=i] not in acceptable_escapes:
-                raise invalid_escape(p[unsafe_offset=i])
-        elif c < 0x20:
-            raise control_character(c)
-        i += 1
+def _gen_hex_value(out table: StackArray[Int8, 256]):
+    table = StackArray[Int8, 256](fill=-1)
+    for i in range(10):
+        table.unsafe_get(Int(`0`) + i) = Int8(i)
+    for i in range(6):
+        table.unsafe_get(Int(`a`) + i) = Int8(10 + i)
+        table.unsafe_get(Int(`A`) + i) = Int8(10 + i)
 
 
-@no_inline
-def string_error(p: BytePtr, remaining: Int) -> DeserializationError:
-    """The error for the string whose body starts at `p`, `remaining`
-    bytes before the end of input, when it holds a control byte or never
-    closes: `check_string_body`'s first error, else the end of input."""
-    try:
-        check_string_body(p, remaining)
-    except e:
-        return e^
-    return unexpected_eof()
-
-
-@always_inline
-def is_hex_digits(c: ByteVec[4]) -> Bool:
-    return (
-        (c.ge(`0`) & c.le(`9`))
-        | (c.ge(`a`) & c.le(`f`))
-        | (c.ge(`A`) & c.le(`F`))
-    ).reduce_and()
+comptime _HEX_VALUE: StackArray[Int8, 256] = _gen_hex_value()
 
 
 @always_inline
 def hex_to_u32(p: BytePtr) raises DeserializationError -> UInt32:
-    var bytes = p.unsafe_load[width=4]()
-
-    if unlikely(not is_hex_digits(bytes)):
+    """The value of the four hex digits at `p` (readable). Four table
+    loads side by side: what follows an escape waits on this."""
+    var a = Int32(lut[_HEX_VALUE](Int(p[])))
+    var b = Int32(lut[_HEX_VALUE](Int(p[unsafe_offset=1])))
+    var c = Int32(lut[_HEX_VALUE](Int(p[unsafe_offset=2])))
+    var d = Int32(lut[_HEX_VALUE](Int(p[unsafe_offset=3])))
+    # Negative when any of the four is.
+    var v = (a << 12) | (b << 8) | (c << 4) | d
+    if unlikely(v < 0):
         raise invalid_hex_escape()
-
-    var v = bytes.cast[DType.uint32]()
-    v = (v & 0xF) + 9 * (v >> 6)
-    comptime shifts = SIMD[DType.uint32, 4](12, 8, 4, 0)
-    v <<= shifts
-    return v.reduce_or()
+    return UInt32(v)
 
 
 @always_inline
@@ -359,7 +325,7 @@ def decode_codepoint[
         if unlikely(c2 < 0xDC00 or c2 >= 0xE000):
             raise bad_codepoint()
 
-        c1 = (((c1 - 0xD800) << 10) | (c2 - 0xDC00)) | 0x10000
+        c1 = (((c1 - 0xD800) << 10) | (c2 - 0xDC00)) + 0x10000
         p = p.unsafe_offset(4)
 
     if unlikely(c1 > 0x10FFFF):
@@ -368,24 +334,27 @@ def decode_codepoint[
     return c1
 
 
-def handle_unicode_codepoint(
-    mut p: BytePtr, mut dest: List[UInt8], end: BytePtr
-) raises DeserializationError:
-    var c1 = decode_codepoint(p, end)
-    if c1 < 0x80:
-        dest.append(UInt8(c1))
-    elif c1 < 0x800:
-        dest.append(UInt8(0xC0 | (c1 >> 6)))
-        dest.append(UInt8(0x80 | (c1 & 0x3F)))
-    elif c1 < 0x10000:
-        dest.append(UInt8(0xE0 | (c1 >> 12)))
-        dest.append(UInt8(0x80 | ((c1 >> 6) & 0x3F)))
-        dest.append(UInt8(0x80 | (c1 & 0x3F)))
-    else:
-        dest.append(UInt8(0xF0 | (c1 >> 18)))
-        dest.append(UInt8(0x80 | ((c1 >> 12) & 0x3F)))
-        dest.append(UInt8(0x80 | ((c1 >> 6) & 0x3F)))
-        dest.append(UInt8(0x80 | (c1 & 0x3F)))
+@always_inline
+def _write_utf8[o: MutOrigin](dst: Pointer[Byte, o], c: UInt32) -> Int:
+    """Writes the code point `c` at `dst` as UTF-8 and returns its length,
+    1 to 4 bytes."""
+    if c < 0x80:
+        dst[] = UInt8(c)
+        return 1
+    if c < 0x800:
+        dst[] = UInt8(0xC0 | (c >> 6))
+        dst[unsafe_offset=1] = UInt8(0x80 | (c & 0x3F))
+        return 2
+    if c < 0x10000:
+        dst[] = UInt8(0xE0 | (c >> 12))
+        dst[unsafe_offset=1] = UInt8(0x80 | ((c >> 6) & 0x3F))
+        dst[unsafe_offset=2] = UInt8(0x80 | (c & 0x3F))
+        return 3
+    dst[] = UInt8(0xF0 | (c >> 18))
+    dst[unsafe_offset=1] = UInt8(0x80 | ((c >> 12) & 0x3F))
+    dst[unsafe_offset=2] = UInt8(0x80 | ((c >> 6) & 0x3F))
+    dst[unsafe_offset=3] = UInt8(0x80 | (c & 0x3F))
+    return 4
 
 
 def _gen_escape_decode(out table: StackArray[Byte, 256]):
@@ -432,6 +401,60 @@ def _next_backslash[
     return p
 
 
+def _decode_escaped(
+    start: BytePtr, end: BytePtr, first_escape: Int
+) raises DeserializationError -> String:
+    """Decodes the string content `[start, end)`, in which a byte follows
+    every backslash and none comes before `first_escape`, in one pass and
+    straight into the `String`: an escape never decodes to more bytes than
+    it is written in, so the content's length is room enough.
+
+    Raises for an escape that names nothing and a `\\u` escape that does
+    not decode, whichever comes first. Any other byte is copied."""
+    var s = String(unsafe_uninit_length=ptr_dist(start, end))
+    # Fresh and unique, so its buffer (inline or heap) is ours to write.
+    var base = s.unsafe_ptr().unsafe_mut_cast[True]()
+    _copy_bytes(base, start, first_escape)
+    var src = start.unsafe_offset(first_escape)
+    var dst = base.unsafe_offset(first_escape)
+    while src < end:
+        # Bounds: `dst` is no further from its buffer's end than `src` is
+        # from `end`, so an 8-byte store fits wherever an 8-byte load does.
+        if ptr_dist(src, end) >= 8:
+            var w = src.unsafe_bitcast[UInt64]()[]
+            dst.unsafe_bitcast[UInt64]()[] = w
+            # Bit 7 of the first byte that is a backslash (and of some
+            # after it), or zero.
+            var x = w ^ 0x5C5C5C5C5C5C5C5C
+            var escapes = (x - 0x0101010101010101) & ~x & 0x8080808080808080
+            var run = Int(count_trailing_zeros(escapes)) >> 3
+            src = src.unsafe_offset(run)
+            dst = dst.unsafe_offset(run)
+            if escapes == 0:
+                continue
+        elif src[] != `\\`:
+            dst[] = src[]
+            src = src.unsafe_offset(1)
+            dst = dst.unsafe_offset(1)
+            continue
+        var c = src[unsafe_offset=1]
+        src = src.unsafe_offset(2)
+        if c == `u`:
+            dst = dst.unsafe_offset(
+                _write_utf8(dst, decode_codepoint(src, end))
+            )
+        else:
+            dst[] = decode_escape(c)
+            dst = dst.unsafe_offset(1)
+    var length = Int(dst) - Int(base)
+    if length < s.byte_length():
+        # `resize` asserts that the byte at the new length starts a
+        # character.
+        dst[] = 0
+        s.resize(unsafe_uninit_length=length)
+    return s^
+
+
 @always_inline
 def copy_to_string[
     ignore_unicode: Bool = False
@@ -444,55 +467,14 @@ def copy_to_string[
     """Materializes the string bytes in [start, end) into a `String`.
 
     `first_escape` is the offset of the first backslash when the caller
-    already located it (see `Parser.find`); the escaped-decode path then
+    already located it (see `Parser.scan_string`); the escaped-decode path then
     bulk-copies that clean prefix instead of re-scanning it byte by byte.
     Zero (the default) preserves the scan-from-start behaviour.
     """
-    var length = ptr_dist(start, end)
-
-    def decode_escaped() raises DeserializationError {
-        length, start, end, first_escape
-    } -> String:
-        # This will usually slightly overallocate if the string contains
-        # escaped unicode
-        var dest = List[UInt8](capacity=length)
-        var p = start.unsafe_offset(first_escape)
-
-        if first_escape > 0:
-            dest.resize(first_escape, 0)
-            unsafe_memcpy(dest=dest.unsafe_ptr(), src=start, count=first_escape)
-
-        while p < end:
-            # Fast scan for next backslash
-            var chunk_start = p
-            p = _next_backslash(p, end)
-
-            # Bulk copy non-escaped chunk
-            if p > chunk_start:
-                var chunk_len = ptr_dist(chunk_start, p)
-                var old_size = len(dest)
-                dest.resize(old_size + chunk_len, 0)
-                unsafe_memcpy(
-                    dest=dest.unsafe_ptr().unsafe_offset(old_size),
-                    src=chunk_start,
-                    count=chunk_len,
-                )
-
-            # If we hit backslash, handle escape
-            if p < end:
-                p = p.unsafe_offset(1)  # skip backslash
-                if p < end:
-                    var c = p[]
-                    p = p.unsafe_offset(1)
-                    if c == `u`:
-                        handle_unicode_codepoint(p, dest, end)
-                    else:
-                        dest.append(decode_escape(c))
-        return String(unsafe_from_utf8=dest^)
-
     comptime if not ignore_unicode:
         if found_escaped:
-            return decode_escaped()
+            return _decode_escaped(start, end, first_escape)
+    var length = ptr_dist(start, end)
     # A sized copy: `String(StringSpan)` resolves to the variadic `Writable`
     # constructor, which measures, then writes through a staging buffer.
     var s = String(unsafe_uninit_length=length)
@@ -504,13 +486,17 @@ def copy_to_string[
 @always_inline
 def _copy_bytes[o: MutOrigin](dst: Pointer[Byte, o], src: BytePtr, n: Int):
     """Copies `n` bytes with overlapping moves that stay inside both ranges.
-    Most JSON strings are short, and `unsafe_memcpy` moves 17 to 31 bytes a
-    byte at a time."""
+    Most JSON strings are short, and `unsafe_memcpy` moves the last bytes
+    of any run, up to 31, a byte at a time."""
     if n >= 16:
-        if n > 64:
-            unsafe_memcpy(dest=dst, src=src, count=n)
-            return
         var i = 0
+        if n > 64:
+            while i + 32 < n:
+                dst.unsafe_offset(i).unsafe_store(
+                    src.unsafe_offset(i).unsafe_load[width=32]()
+                )
+                i += 32
+            i = n - 32
         while i + 16 < n:
             dst.unsafe_offset(i).unsafe_store(
                 src.unsafe_offset(i).unsafe_load[width=16]()
@@ -563,16 +549,19 @@ def is_exp_char(char: Byte) -> Bool:
 
 @always_inline
 def unsafe_is_made_of_eight_digits_fast(src: BytePtr) -> Bool:
-    """Don't ask me how this works.
+    """Whether the 8 bytes at `src` are all ASCII digits (fast_float's
+    test): a byte below `0` borrows into its top bit when `0` is
+    subtracted, one above `9` carries into it when 0x46 is added, and the
+    lowest such byte is exact whatever it sends on to the bytes above it.
 
     Safety:
         This is only safe if there are at least 8 bytes remaining.
     """
     var val = src.unsafe_bitcast[UInt64]()[]
     return (
-        (val & 0xF0F0F0F0F0F0F0F0)
-        | (((val + 0x0606060606060606) & 0xF0F0F0F0F0F0F0F0) >> 4)
-    ) == 0x3333333333333333
+        ((val + 0x4646464646464646) | (val - 0x3030303030303030))
+        & 0x8080808080808080
+    ) == 0
 
 
 @always_inline
@@ -715,8 +704,11 @@ def parse_digit[
             return False
     # In padded mode the EOF check is skipped: reads at/past end return the
     # NUL padding, which is not a digit, so the loop terminates the same way.
-    dig = isdigit(p.unsafe_get())
-    i = select(dig, i * 10 + (p.unsafe_get() - `0`).cast[i.dtype](), i)
+    # The digit's value is taken at `i`'s width, where it is also tested:
+    # one subtraction, and a multiply-add.
+    var d = p.unsafe_get().cast[DType.uint64]() - 48
+    dig = d <= 9
+    i = select(dig, i * 10 + d.cast[i.dtype](), i)
 
 
 @always_inline

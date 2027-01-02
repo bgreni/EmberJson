@@ -83,13 +83,13 @@ def _apply_add(mut v: Value, command: Object) raises:
     var path = PointerIndex(path_str)
 
     ref parent_ref = _resolve_parent_ptr(v, path)
-    var last_token = path.tokens[len(path.tokens) - 1]
+    ref last_token = path.tokens[len(path.tokens) - 1]
 
     match parent_ref:
         case .object(ref obj):
-            obj[_token_to_key(last_token)] = value.copy()
+            obj[last_token.to_key()] = value.copy()
         case .array(ref arr):
-            var idx_str = _token_to_key(last_token)
+            var idx_str = last_token.to_key()
             if idx_str == "-":
                 arr.append(value.copy())
             else:
@@ -108,13 +108,13 @@ def _apply_remove(mut v: Value, command: Object) raises:
 
     var path = PointerIndex(path_str)
     ref parent_ref = _resolve_parent_ptr(v, path)
-    var last_token = path.tokens[len(path.tokens) - 1]
+    ref last_token = path.tokens[len(path.tokens) - 1]
 
     match parent_ref:
         case .object(ref obj):
-            obj.pop(_token_to_key(last_token))
+            obj.pop(last_token.to_key())
         case .array(ref arr):
-            _ = arr.pop(_parse_array_index(_token_to_key(last_token), len(arr)))
+            _ = arr.pop(_parse_array_index(last_token.to_key(), len(arr)))
         case _:
             raise Error("Cannot remove from non-container")
 
@@ -131,16 +131,16 @@ def _apply_replace(mut v: Value, command: Object) raises:
 
     var path = PointerIndex(path_str)
     ref parent_ref = _resolve_parent_ptr(v, path)
-    var last_token = path.tokens[len(path.tokens) - 1]
+    ref last_token = path.tokens[len(path.tokens) - 1]
 
     match parent_ref:
         case .object(ref obj):
-            var key = _token_to_key(last_token)
+            var key = last_token.to_key()
             if key not in obj:
                 raise Error("Key not found: " + key)
             obj[key] = value.copy()
         case .array(ref arr):
-            var idx = _parse_array_index(_token_to_key(last_token), len(arr))
+            var idx = _parse_array_index(last_token.to_key(), len(arr))
             _ = arr.pop(idx)
             arr.insert(idx, value.copy())
         case _:
@@ -213,8 +213,8 @@ def _as_float(v: Value) -> Float64:
 
 def _json_equal(a: Value, b: Value) raises -> Bool:
     """RFC 6902 §4.6 equality. Numbers compare by value whichever arm holds
-    them (integers beyond 2^53 are compared through Float64, the documented
-    interop limit); arrays element-wise; objects by member set regardless of
+    them (two integers exactly; an integer and a float through Float64, the
+    documented interop limit past 2^53); arrays element-wise; objects by member set regardless of
     order; everything else defers to `Value.__eq__`."""
     var a_num = a.is_int() or a.is_uint() or a.is_float()
     var b_num = b.is_int() or b.is_uint() or b.is_float()
@@ -259,23 +259,14 @@ def _resolve_parent_ptr(
 
     var parent_tokens = List[PointerToken]()
     for i in range(len(ptr.tokens) - 1):
-        parent_tokens.append(ptr.tokens[i])
+        parent_tokens.append(ptr.tokens[i].copy())
 
     var parent_ptr_idx = PointerIndex(parent_tokens^)
     return resolve_pointer(root, parent_ptr_idx)
 
 
-def _token_to_key(token: PointerToken) -> String:
-    if token.isa[String]():
-        return token[String]
-    else:
-        return String(token[Int])
-
-
 def _parse_array_index(s: String, arr_len: Int) raises -> Int:
-    if s == "0":
-        return 0
-    if s.startswith("0"):
+    if s != "0" and s.startswith("0"):
         raise Error("Leading zeros not allowed in array index")
 
     try:
